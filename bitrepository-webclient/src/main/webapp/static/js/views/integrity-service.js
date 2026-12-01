@@ -222,10 +222,12 @@ function updateTableHeader(missingFileGracePeriod) {
     setHeader("Configured max age of checksums");
     setHeader("Age of oldest checksum");
 
-    $("#all-missingFiles").attr("title",
-        "Files added within the last " + missingFileGracePeriod + " are not yet counted as missing, even if a " +
-        "pillar doesn't have them. This is why a pillar's Total files + Missing files can be lower than the " +
-        "collection's total file count.");
+    if (missingFileGracePeriod != null) {
+        $("#all-missingFiles").attr("title",
+            "Files added within the last " + missingFileGracePeriod + " are not yet counted as missing, even if a " +
+            "pillar doesn't have them. This is why a pillar's Total files + Missing files can be lower than the " +
+            "collection's total file count.");
+    }
 }
 
 function setHeader(type) {
