@@ -11,7 +11,7 @@ import org.bitrepository.bitrepositorymessages.GetChecksumsProgressResponse;
 import org.bitrepository.bitrepositorymessages.GetChecksumsRequest;
 import org.bitrepository.bitrepositorymessages.MessageResponse;
 import org.bitrepository.common.utils.CalendarUtils;
-import org.bitrepository.pillar.store.StorageModel;
+import org.bitrepository.pillar.messagehandler.StubStorageModel.Query;
 import org.bitrepository.pillar.store.checksumdatabase.ExtractedChecksumResultSet;
 import org.bitrepository.service.exception.InvalidMessageException;
 import org.junit.jupiter.api.Assertions;
@@ -26,15 +26,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.CLIENT_ID;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.CORRELATION_ID;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.FILE_ID;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.PILLAR_ID;
+import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.assertNoTemporaryResultFile;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.assertResponseCode;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 class GetChecksumsRequestHandlerTest {
     private static final String OTHER_FILE_ID = "other-test-file";
@@ -43,7 +42,7 @@ class GetChecksumsRequestHandlerTest {
     Path tempDir;
 
     private MessageHandlerFixture fixture;
-    private StorageModel model;
+    private StubStorageModel model;
     private String collectionID;
     private GetChecksumsRequestHandler handler;
     private ChecksumSpecTYPE checksumSpec;
@@ -61,8 +60,7 @@ class GetChecksumsRequestHandlerTest {
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void returnsChecksumsForAllFilesInTheFinalResponse() throws Exception {
-        when(model.getChecksumResultSet((Instant) null, null, null, collectionID, checksumSpec))
-                .thenReturn(resultSet(FILE_ID, OTHER_FILE_ID));
+        model.checksums = resultSet(FILE_ID, OTHER_FILE_ID);
 
         handler.processRequest(createRequest(allFiles()), fixture.messageContext());
 
@@ -79,12 +77,12 @@ class GetChecksumsRequestHandlerTest {
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void returnsChecksumForTheSingleRequestedFile() throws Exception {
-        when(model.hasFileID(FILE_ID, collectionID)).thenReturn(true);
-        when(model.getSingleChecksumResultSet(FILE_ID, collectionID, (Instant) null, null, checksumSpec))
-                .thenReturn(resultSet(FILE_ID));
+        model.knownFileIDs.add(FILE_ID);
+        model.checksums = resultSet(FILE_ID);
 
         handler.processRequest(createRequest(singleFile()), fixture.messageContext());
 
+        Assertions.assertEquals(new Query(FILE_ID, null, null, null, collectionID, checksumSpec), model.lastQuery);
         GetChecksumsFinalResponse finalResponse = (GetChecksumsFinalResponse) fixture.dispatchedResponses().get(1);
         Assertions.assertEquals(List.of(FILE_ID), deliveredFileIDs(finalResponse));
     }
@@ -94,9 +92,8 @@ class GetChecksumsRequestHandlerTest {
     void passesRestrictionsToTheModelAndMarksPartialResults() throws Exception {
         Instant minTime = Instant.parse("2020-01-01T00:00:00Z");
         Instant maxTime = Instant.parse("2021-01-01T00:00:00Z");
-        ExtractedChecksumResultSet results = resultSet(FILE_ID);
-        results.reportMoreEntriesFound();
-        when(model.getChecksumResultSet(minTime, maxTime, 1L, collectionID, checksumSpec)).thenReturn(results);
+        model.checksums = resultSet(FILE_ID);
+        model.checksums.reportMoreEntriesFound();
         GetChecksumsRequest request = createRequest(allFiles());
         request.setMinTimestamp(CalendarUtils.getXmlGregorianCalendar(minTime));
         request.setMaxTimestamp(CalendarUtils.getXmlGregorianCalendar(maxTime));
@@ -104,40 +101,38 @@ class GetChecksumsRequestHandlerTest {
 
         handler.processRequest(request, fixture.messageContext());
 
+        Assertions.assertEquals(new Query(null, minTime, maxTime, 1L, collectionID, checksumSpec), model.lastQuery);
         GetChecksumsFinalResponse finalResponse = (GetChecksumsFinalResponse) fixture.dispatchedResponses().get(1);
         Assertions.assertTrue(finalResponse.isPartialResult());
     }
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
-    void unsupportedChecksumSpecIsRejectedBeforeAnyResponse() throws Exception {
-        doThrow(new InvalidMessageException(ResponseCode.REQUEST_NOT_SUPPORTED, "Unsupported checksum"))
-                .when(model).verifyChecksumAlgorithm(checksumSpec);
+    void unsupportedChecksumSpecIsRejectedBeforeAnyResponse() {
+        model.checksumSpecFailure = new InvalidMessageException(ResponseCode.REQUEST_NOT_SUPPORTED,
+                "Unsupported checksum");
 
         InvalidMessageException e = Assertions.assertThrows(InvalidMessageException.class,
                 () -> handler.processRequest(createRequest(allFiles()), fixture.messageContext()));
 
         assertResponseCode(ResponseCode.REQUEST_NOT_SUPPORTED, e);
-        verifyNoInteractions(fixture.responseDispatcher());
+        Assertions.assertEquals(List.of(), fixture.dispatchedResponses());
     }
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void unknownFileIsRejectedBeforeAnyResponse() {
-        when(model.hasFileID(FILE_ID, collectionID)).thenReturn(false);
-
         InvalidMessageException e = Assertions.assertThrows(InvalidMessageException.class,
                 () -> handler.processRequest(createRequest(singleFile()), fixture.messageContext()));
 
         assertResponseCode(ResponseCode.FILE_NOT_FOUND_FAILURE, e);
-        verifyNoInteractions(fixture.responseDispatcher());
+        Assertions.assertEquals(List.of(), fixture.dispatchedResponses());
     }
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void deliversResultsToTheResultAddress() throws Exception {
-        when(model.getChecksumResultSet((Instant) null, null, null, collectionID, checksumSpec))
-                .thenReturn(resultSet(FILE_ID, OTHER_FILE_ID));
+        model.checksums = resultSet(FILE_ID, OTHER_FILE_ID);
         GetChecksumsRequest request = createRequest(allFiles());
         request.setResultAddress(fixture.deliveryAddress("checksums-result"));
 
@@ -156,9 +151,8 @@ class GetChecksumsRequestHandlerTest {
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
-    void failedResultDeliveryGivesFileTransferFailure() throws Exception {
-        when(model.getChecksumResultSet((Instant) null, null, null, collectionID, checksumSpec))
-                .thenReturn(resultSet(FILE_ID));
+    void failedResultDeliveryGivesFileTransferFailure() {
+        model.checksums = resultSet(FILE_ID);
         GetChecksumsRequest request = createRequest(allFiles());
         request.setResultAddress(fixture.undeliverableAddress());
 
@@ -168,6 +162,25 @@ class GetChecksumsRequestHandlerTest {
         assertResponseCode(ResponseCode.FILE_TRANSFER_FAILURE, e);
         Assertions.assertEquals(1, fixture.dispatchedResponses().size(),
                 "Only the progress response should have been sent");
+    }
+
+    @Test
+    @Tag(TestGroups.REGRESSIONTEST)
+    void leavesNoTemporaryResultFileAfterDelivery() throws Exception {
+        model.checksums = resultSet(FILE_ID);
+        GetChecksumsRequest delivered = createRequest(allFiles());
+        delivered.setCorrelationID(UUID.randomUUID().toString());
+        delivered.setResultAddress(fixture.deliveryAddress("checksums-result"));
+        GetChecksumsRequest undeliverable = createRequest(allFiles());
+        undeliverable.setCorrelationID(UUID.randomUUID().toString());
+        undeliverable.setResultAddress(fixture.undeliverableAddress());
+
+        handler.processRequest(delivered, fixture.messageContext());
+        Assertions.assertThrows(InvalidMessageException.class,
+                () -> handler.processRequest(undeliverable, fixture.messageContext()));
+
+        assertNoTemporaryResultFile(delivered.getCorrelationID());
+        assertNoTemporaryResultFile(undeliverable.getCorrelationID());
     }
 
     @Test

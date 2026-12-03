@@ -50,14 +50,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xml.sax.SAXException;
 
-import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -148,75 +142,64 @@ public class GetFileIDsRequestHandler extends PerformRequestHandler<GetFileIDsRe
      *
      * @param request          The request.
      * @param extractedFileIDs The extracted file ids.
-     * @throws RequestHandlerException If the file with the results could not be created, or could not be uploaded.
+     * @throws RequestHandlerException If the results could not be serialized, or could not be uploaded.
      */
     private void uploadResults(GetFileIDsRequest request, ExtractedFileIDsResultSet extractedFileIDs)
             throws RequestHandlerException {
         String resultingAddress = request.getResultAddress();
         try {
-            File outputFile = makeTemporaryResultFile(request, extractedFileIDs.getEntries());
-            uploadFile(outputFile, resultingAddress);
+            byte[] results = serializeResults(request, extractedFileIDs.getEntries());
+            upload(results, resultingAddress);
         } catch (Exception e) {
             throw new InvalidMessageException(ResponseCode.FILE_TRANSFER_FAILURE, "Could not deliver results.", e);
         }
     }
 
     /**
-     * Method for creating a file containing the resulting list of file ids.
+     * Method for serializing the resulting list of file ids to validated XML.
      *
-     * @param request The GetFileIDsMessage requesting the checksum calculations.
-     * @param fileIDs The file ids to be put into the result file.
-     * @return A file containing all the checksums in the list.
-     * @throws IOException   If a problem occurs during accessing or handling the data.
+     * @param request The GetFileIDsMessage requesting the file ids.
+     * @param fileIDs The file ids to be put into the results.
+     * @return The results as UTF-8 encoded XML.
+     * @throws IOException   If the XML cannot be read for validation.
      * @throws JAXBException If the resulting structure cannot be serialized or if it is invalid.
      */
-    private File makeTemporaryResultFile(GetFileIDsRequest request, FileIDsData fileIDs)
+    private byte[] serializeResults(GetFileIDsRequest request, FileIDsData fileIDs)
             throws IOException, JAXBException {
-        // Create the temporary file.
-        File checksumResultFile = File.createTempFile(request.getCorrelationID(), System.currentTimeMillis() + ".id");
-        log.info("Writing the requested fileIDs to the file '{}'", checksumResultFile);
+        GetFileIDsResults result = new GetFileIDsResults();
+        result.setCollectionID(request.getCollectionID());
+        result.setMinVersion(MIN_VERSION);
+        result.setVersion(VERSION);
+        result.setPillarID(getSettings().getReferenceSettings().getPillarSettings().getPillarID());
+        result.setFileIDsData(fileIDs);
 
-        // Print all the file ids data safely (close the streams!)
-        try (OutputStream is = new FileOutputStream(checksumResultFile)) {
-            GetFileIDsResults result = new GetFileIDsResults();
-            result.setCollectionID(request.getCollectionID());
-            result.setMinVersion(MIN_VERSION);
-            result.setVersion(VERSION);
-            result.setPillarID(getSettings().getReferenceSettings().getPillarSettings().getPillarID());
-            result.setFileIDsData(fileIDs);
-
-            JaxbHelper jaxbHelper = new JaxbHelper(XSD_CLASSPATH, XSD_BR_DATA);
-            String file = jaxbHelper.serializeToXml(result);
-            try {
-                jaxbHelper.validate(new ByteArrayInputStream(file.getBytes(StandardCharsets.UTF_8)));
-            } catch (SAXException e) {
-                String errMsg = "The resulting XML for the GetFileIDsRequest does not validate. \n"
-                        + file;
-                log.error(errMsg, e);
-                throw new JAXBException(errMsg, e);
-            }
-            is.write(file.getBytes(StandardCharsets.UTF_8));
-            is.flush();
+        JaxbHelper jaxbHelper = new JaxbHelper(XSD_CLASSPATH, XSD_BR_DATA);
+        String file = jaxbHelper.serializeToXml(result);
+        byte[] xml = file.getBytes(StandardCharsets.UTF_8);
+        try {
+            jaxbHelper.validate(new ByteArrayInputStream(xml));
+        } catch (SAXException e) {
+            String errMsg = "The resulting XML for the GetFileIDsRequest does not validate. \n"
+                    + file;
+            log.error(errMsg, e);
+            throw new JAXBException(errMsg, e);
         }
-
-        return checksumResultFile;
+        return xml;
     }
 
     /**
-     * Method for uploading a file to a given URL.
+     * Method for uploading data to a given URL.
      *
-     * @param fileToUpload The File to upload.
-     * @param url          The location where the file should be uploaded.
+     * @param data The data to upload.
+     * @param url  The location where the data should be uploaded.
      * @throws IOException If something goes wrong.
      */
-    private void uploadFile(File fileToUpload, String url) throws IOException {
+    private void upload(byte[] data, String url) throws IOException {
         final URI uploadUri = URI.create(url);
 
-        log.debug("Uploading file '{}' to {}", fileToUpload.getName(), url);
-        try (InputStream in = new BufferedInputStream(new FileInputStream(fileToUpload))) {
-            FileExchange fileExchange = FileExchangeResolver.getBasicFileExchangeFromURL(uploadUri.toURL());
-            fileExchange.putFile(in, uploadUri.toURL());
-        }
+        log.debug("Uploading {} bytes of results to {}", data.length, url);
+        FileExchange fileExchange = FileExchangeResolver.getBasicFileExchangeFromURL(uploadUri.toURL());
+        fileExchange.putFile(new ByteArrayInputStream(data), uploadUri.toURL());
     }
 
     /**
