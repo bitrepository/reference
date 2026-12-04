@@ -6,7 +6,7 @@
  * $HeadURL: https://sbforge.org/svn/bitrepository/bitrepository-reference/trunk/bitrepository-reference-pillar/src
  * /test/java/org/bitrepository/pillar/PutFileOnReferencePillarTest.java $
  * %%
- * Copyright (C) 2010 - 2011 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -45,6 +45,7 @@ import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 
+import static org.bitrepository.TestGroups.REGRESSIONTEST;
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addStep;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -215,9 +216,9 @@ class DeleteFileIT extends MockedPillarIT {
     }
 
     @SuppressWarnings("rawtypes")
-    //@Test
-//    @Tag(TestGroups.REGRESSIONTEST, "pillartest"})
-    // FAILS, when combined with other tests...
+    @Test
+    @Tag(REGRESSIONTEST)
+    @Tag("pillartest")
     public void goodCaseOperation() throws Exception {
         addDescription("Tests the DeleteFile functionality of the pillar for the success scenario, " +
                 "where the file is uploaded.");

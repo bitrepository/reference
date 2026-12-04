@@ -6,7 +6,7 @@
  * $HeadURL: https://sbforge.org/svn/bitrepository/bitrepository-reference/trunk/bitrepository-reference-pillar/src
  * /test/java/org/bitrepository/pillar/PutFileOnReferencePillarTest.java $
  * %%
- * Copyright (C) 2010 - 2011 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -26,7 +26,6 @@
 package org.bitrepository.pillar.messagehandling;
 
 import org.bitrepository.SuiteInfoParameterResolver;
-import org.bitrepository.TestGroups;
 import org.bitrepository.bitrepositoryelements.ResponseCode;
 import org.bitrepository.bitrepositorymessages.AlarmMessage;
 import org.bitrepository.bitrepositorymessages.GetFileFinalResponse;
@@ -52,6 +51,7 @@ import org.mockito.stubbing.Answer;
 
 import java.io.ByteArrayInputStream;
 
+import static org.bitrepository.TestGroups.REGRESSIONTEST;
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addStep;
 
@@ -71,7 +71,7 @@ class GetFileIT extends MockedPillarIT {
 
     @SuppressWarnings("rawtypes")
     @Test
-    @Tag(TestGroups.REGRESSIONTEST)
+    @Tag(REGRESSIONTEST)
     @Tag("pillartest")
     void goodCaseIdentification() throws Exception {
         addDescription("Tests the identification for a GetFile operation on the pillar for the successful scenario.");
@@ -106,7 +106,7 @@ class GetFileIT extends MockedPillarIT {
 
     @SuppressWarnings("rawtypes")
     @Test
-    @Tag(TestGroups.REGRESSIONTEST)
+    @Tag(REGRESSIONTEST)
     @Tag("pillartest")
     void badCaseIdentification() throws Exception {
         addDescription("Tests the identification for a GetFile operation on the checksum pillar for the failure " +
@@ -145,10 +145,9 @@ class GetFileIT extends MockedPillarIT {
         Assertions.assertEquals(0, audits.getCallsForAuditEvent(), "Should not deliver audits");
     }
 
-    @SuppressWarnings("rawtypes")
-    //@Test
-//    @Tag(TestGroups.REGRESSIONTEST, "pillartest"})
-    // FAILS, when combined with other tests...
+    @Test
+    @Tag(REGRESSIONTEST)
+    @Tag("pillartest")
     public void badCaseOperationNoFile() throws Exception {
         addDescription("Tests the GetFile functionality of the pillar for the failure scenario, where it does not " +
                 "have the file.");
@@ -185,10 +184,9 @@ class GetFileIT extends MockedPillarIT {
         Assertions.assertEquals(0, audits.getCallsForAuditEvent(), "Should not deliver audits");
     }
 
-    @SuppressWarnings("rawtypes")
-    //@Test
-//    @Tag(TestGroups.REGRESSIONTEST, "pillartest"})
-    // FAILS, when combined with other tests...
+    @Test
+    @Tag(REGRESSIONTEST)
+    @Tag("pillartest")
     public void goodCaseOperation() throws Exception {
         addDescription("Tests the GetFile functionality of the pillar for the success scenario, " +
                 "where the file is uploaded.");
