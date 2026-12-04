@@ -49,14 +49,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xml.sax.SAXException;
 
-import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -169,8 +163,8 @@ public class GetChecksumsRequestHandler extends PerformRequestHandler<GetChecksu
 
         String url = request.getResultAddress();
         try {
-            File fileToUpload = makeTemporaryChecksumFile(request, checksumResultSet);
-            uploadFile(fileToUpload, url);
+            byte[] results = serializeResults(request, checksumResultSet);
+            upload(results, url);
         } catch (Exception e) {
             throw new InvalidMessageException(ResponseCode.FILE_TRANSFER_FAILURE, "Could not handle the creation "
                     + "and upload of the results due to: " + e.getMessage(), e);
@@ -197,22 +191,17 @@ public class GetChecksumsRequestHandler extends PerformRequestHandler<GetChecksu
     }
 
     /**
-     * Method for creating a file containing the list of calculated checksums.
+     * Method for serializing the list of calculated checksums to validated XML.
      *
      * @param request           The GetChecksumMessage requesting the checksum calculations.
-     * @param checksumResultSet The list of checksums to put into the list.
-     * @return A file containing all the checksums in the list.
-     * @throws IOException   If something goes wrong in the upload.
+     * @param checksumResultSet The list of checksums to put into the results.
+     * @return The results as UTF-8 encoded XML.
+     * @throws IOException   If the XML cannot be read for validation.
      * @throws JAXBException If the resulting structure cannot be serialized.
      * @throws SAXException  If the results does not validate against the XSD.
      */
-    private File makeTemporaryChecksumFile(GetChecksumsRequest request,
-                                           ExtractedChecksumResultSet checksumResultSet) throws IOException, JAXBException, SAXException {
-        // Create the temporary file.
-        File checksumResultFile = File.createTempFile(request.getCorrelationID(), System.currentTimeMillis() + ".cs");
-        log.debug("Writing the list of checksums to the file '{}'", checksumResultFile);
-
-        // Create data format 
+    private byte[] serializeResults(GetChecksumsRequest request, ExtractedChecksumResultSet checksumResultSet)
+            throws IOException, JAXBException, SAXException {
         GetChecksumsResults results = new GetChecksumsResults();
         results.setVersion(VERSION);
         results.setMinVersion(MIN_VERSION);
@@ -222,34 +211,25 @@ public class GetChecksumsRequestHandler extends PerformRequestHandler<GetChecksu
             results.getChecksumDataItems().add(cs);
         }
 
-        // Print all the checksums safely (close the streams!)
-        try (OutputStream os = new FileOutputStream(checksumResultFile)) {
-            JaxbHelper jaxb = new JaxbHelper(XSD_CLASSPATH, XSD_BR_DATA);
-            String xmlMessage = jaxb.serializeToXml(results);
-            jaxb.validate(new ByteArrayInputStream(xmlMessage.getBytes(StandardCharsets.UTF_8)));
-            os.write(xmlMessage.getBytes(StandardCharsets.UTF_8));
-            os.flush();
-        }
-
-        return checksumResultFile;
+        JaxbHelper jaxb = new JaxbHelper(XSD_CLASSPATH, XSD_BR_DATA);
+        byte[] xml = jaxb.serializeToXml(results).getBytes(StandardCharsets.UTF_8);
+        jaxb.validate(new ByteArrayInputStream(xml));
+        return xml;
     }
 
     /**
-     * Method for uploading a file to a given URL.
+     * Method for uploading data to a given URL.
      *
-     * @param fileToUpload The File to upload.
-     * @param url          The location where the file should be uploaded.
+     * @param data The data to upload.
+     * @param url  The location where the data should be uploaded.
      * @throws IOException If something goes wrong.
      */
-    private void uploadFile(File fileToUpload, String url) throws IOException, URISyntaxException {
+    private void upload(byte[] data, String url) throws IOException, URISyntaxException {
         final URL uploadUrl = new URI(url).toURL();
 
-        // Upload the file.
-        log.debug("Uploading file '{}' to {}", fileToUpload.getName(), url);
-        try (InputStream in = new BufferedInputStream(new FileInputStream(fileToUpload))) {
-            FileExchange fileExchange = FileExchangeResolver.getBasicFileExchangeFromURL(uploadUrl);
-            fileExchange.putFile(in, uploadUrl);
-        }
+        log.debug("Uploading {} bytes of results to {}", data.length, url);
+        FileExchange fileExchange = FileExchangeResolver.getBasicFileExchangeFromURL(uploadUrl);
+        fileExchange.putFile(new ByteArrayInputStream(data), uploadUrl);
     }
 
     /**

@@ -1,32 +1,33 @@
 package org.bitrepository.pillar.messagehandler;
 
+import org.bitrepository.bitrepositoryelements.AuditTrailEvent;
 import org.bitrepository.bitrepositoryelements.ResponseCode;
+import org.bitrepository.bitrepositorymessages.Message;
 import org.bitrepository.bitrepositorymessages.MessageResponse;
 import org.bitrepository.common.settings.Settings;
 import org.bitrepository.common.settings.TestSettingsProvider;
 import org.bitrepository.pillar.common.MessageHandlerContext;
 import org.bitrepository.pillar.common.PillarAlarmDispatcher;
-import org.bitrepository.pillar.store.StorageModel;
 import org.bitrepository.protocol.MessageContext;
-import org.bitrepository.service.audit.AuditTrailManager;
+import org.bitrepository.protocol.messagebus.MessageSender;
+import org.bitrepository.service.audit.MockAuditManager;
 import org.bitrepository.service.contributor.ResponseDispatcher;
 import org.bitrepository.service.exception.RequestHandlerException;
 import org.junit.jupiter.api.Assertions;
-import org.mockito.ArgumentCaptor;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
-
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import java.util.stream.Stream;
 
 /**
  * Shared fixture for unit testing the pillar request handlers without a message bus.
- * Responses are captured from a mocked {@link ResponseDispatcher}, and results are delivered to
- * {@code file://} addresses in the given temporary directory. Create a new instance per test.
+ * Responses are captured from the sender behind a real {@link ResponseDispatcher}, the storage model is a
+ * {@link StubStorageModel}, and results are delivered to {@code file://} addresses in the given temporary directory.
+ * Create a new instance per test.
  */
 final class MessageHandlerFixture {
     static final String PILLAR_ID = "MessageHandlerTestPillar";
@@ -36,9 +37,9 @@ final class MessageHandlerFixture {
 
     private final Path tempDir;
     private final String collectionID;
-    private final StorageModel model;
-    private final ResponseDispatcher responseDispatcher;
-    private final AuditTrailManager auditManager;
+    private final List<Message> sentMessages = new ArrayList<>();
+    private final StubStorageModel model;
+    private final MockAuditManager auditManager = new MockAuditManager();
     private final MessageHandlerContext context;
     private final MessageContext messageContext = new MessageContext(null);
 
@@ -52,28 +53,19 @@ final class MessageHandlerFixture {
         settings.getReferenceSettings().getPillarSettings().setPillarID(PILLAR_ID);
         collectionID = settings.getCollections().get(0).getID();
 
-        model = mock(StorageModel.class);
-        when(model.getPillarID()).thenReturn(PILLAR_ID);
-        responseDispatcher = mock(ResponseDispatcher.class);
-        auditManager = mock(AuditTrailManager.class);
-        context = new MessageHandlerContext(settings, List.of(collectionID), responseDispatcher,
-                mock(PillarAlarmDispatcher.class), auditManager);
+        MessageSender sender = sentMessages::add;
+        PillarAlarmDispatcher alarmDispatcher = new PillarAlarmDispatcher(settings, sender);
+        model = new StubStorageModel(alarmDispatcher, settings);
+        context = new MessageHandlerContext(settings, List.of(collectionID), new ResponseDispatcher(settings, sender),
+                alarmDispatcher, auditManager);
     }
 
     String collectionID() {
         return collectionID;
     }
 
-    StorageModel model() {
+    StubStorageModel model() {
         return model;
-    }
-
-    ResponseDispatcher responseDispatcher() {
-        return responseDispatcher;
-    }
-
-    AuditTrailManager auditManager() {
-        return auditManager;
     }
 
     MessageHandlerContext context() {
@@ -103,12 +95,32 @@ final class MessageHandlerFixture {
      * @return All responses dispatched by the handler, in the order they were sent.
      */
     List<MessageResponse> dispatchedResponses() {
-        ArgumentCaptor<MessageResponse> captor = ArgumentCaptor.forClass(MessageResponse.class);
-        verify(responseDispatcher, atLeastOnce()).dispatchResponse(captor.capture(), any());
-        return captor.getAllValues();
+        return sentMessages.stream()
+                .filter(MessageResponse.class::isInstance)
+                .map(MessageResponse.class::cast)
+                .toList();
+    }
+
+    /**
+     * @return All audit events added by the handler, in the order they were added.
+     */
+    List<AuditTrailEvent> auditEvents() {
+        return auditManager.getAudits(collectionID, null, null, null, (Instant) null, null, null)
+                .getAuditTrailEvents().getAuditTrailEvent();
     }
 
     static void assertResponseCode(ResponseCode expected, RequestHandlerException e) {
         Assertions.assertEquals(expected, e.getResponseInfo().getResponseCode());
+    }
+
+    /**
+     * Fails if the system temp directory holds a file named after the correlation ID, as the handlers' temporary
+     * result files were. The handlers do not let tests choose that directory, so give each request a unique ID.
+     */
+    static void assertNoTemporaryResultFile(String correlationID) throws IOException {
+        try (Stream<Path> files = Files.list(Path.of(System.getProperty("java.io.tmpdir")))) {
+            List<Path> leftovers = files.filter(f -> f.getFileName().toString().startsWith(correlationID)).toList();
+            Assertions.assertTrue(leftovers.isEmpty(), "Temporary result files left behind: " + leftovers);
+        }
     }
 }
