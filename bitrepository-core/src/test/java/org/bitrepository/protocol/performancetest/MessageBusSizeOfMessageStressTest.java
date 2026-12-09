@@ -32,10 +32,10 @@ import org.bitrepository.bitrepositorymessages.Message;
 import org.bitrepository.common.settings.Settings;
 import org.bitrepository.common.settings.TestSettingsProvider;
 import org.bitrepository.common.utils.CalendarUtils;
-import org.bitrepository.pillar.integration.ArtemisFixedPortContainer;
 import org.bitrepository.protocol.MessageContext;
 import org.bitrepository.protocol.activemq.ActiveMQMessageBus;
 import org.bitrepository.protocol.bus.LocalActiveMQBroker;
+import org.bitrepository.protocol.bus.MessageBusConfigurationFactory;
 import org.bitrepository.protocol.message.ExampleMessageFactory;
 import org.bitrepository.protocol.messagebus.MessageBus;
 import org.bitrepository.protocol.messagebus.MessageListener;
@@ -47,10 +47,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.testcontainers.activemq.ArtemisContainer;
-import org.testcontainers.containers.InternetProtocol;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -89,7 +85,8 @@ public class MessageBusSizeOfMessageStressTest {
         QUEUE += "-" + Instant.now().toEpochMilli();
 
         addStep("Make configuration for the messagebus.", "Both should be created.");
-        MessageBusConfiguration conf = settings.getRepositorySettings().getProtocolSettings().getMessageBusConfiguration();
+        MessageBusConfiguration conf = MessageBusConfigurationFactory.createEmbeddedMessageBusConfiguration();
+        settings.getRepositorySettings().getProtocolSettings().setMessageBusConfiguration(conf);
         LocalActiveMQBroker broker = new LocalActiveMQBroker(conf);
 
         ResendMessageListener listener = null;
@@ -121,6 +118,7 @@ public class MessageBusSizeOfMessageStressTest {
             if (listener != null) {
                 listener.stop();
             }
+            broker.stop();
         }
     }
 

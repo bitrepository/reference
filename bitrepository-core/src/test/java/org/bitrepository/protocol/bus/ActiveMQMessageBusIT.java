@@ -28,7 +28,6 @@ import org.bitrepository.bitrepositorymessages.DeleteFileRequest;
 import org.bitrepository.bitrepositorymessages.IdentifyPillarsForDeleteFileRequest;
 import org.bitrepository.bitrepositorymessages.IdentifyPillarsForDeleteFileResponse;
 import org.bitrepository.protocol.CoordinationLayerException;
-import org.bitrepository.protocol.ProtocolComponentFactory;
 import org.bitrepository.protocol.activemq.ActiveMQMessageBus;
 import org.bitrepository.protocol.message.ExampleMessageFactory;
 import org.bitrepository.protocol.messagebus.MessageBusManager;
@@ -59,6 +58,7 @@ class ActiveMQMessageBusIT extends GeneralMessageBusIT {
 
     @Container
     static ArtemisContainer activemqContainer = new ArtemisContainer("apache/artemis:2.55.0")
+                                                        .withExposedPorts(61616)
                                                         .withEnv("ANONYMOUS_LOGIN", "true");
 
     private MessageBusConfiguration messageBusConfig;

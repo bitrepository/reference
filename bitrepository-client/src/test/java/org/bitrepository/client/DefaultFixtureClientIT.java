@@ -27,18 +27,15 @@ package org.bitrepository.client;
 import jakarta.jms.JMSException;
 import org.bitrepository.client.conversation.mediator.CollectionBasedConversationMediator;
 import org.bitrepository.client.conversation.mediator.ConversationMediator;
-import org.bitrepository.pillar.integration.ArtemisFixedPortContainer;
 import org.bitrepository.protocol.IntegrationTest;
 import org.bitrepository.protocol.activemq.ActiveMQMessageBus;
 import org.bitrepository.protocol.bus.MessageReceiver;
 import org.bitrepository.protocol.message.ClientTestMessageFactory;
 import org.bitrepository.protocol.messagebus.MessageBusManager;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.TestInstance;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.activemq.ArtemisContainer;
-import org.testcontainers.containers.InternetProtocol;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -63,9 +60,20 @@ public abstract class DefaultFixtureClientIT extends IntegrationTest {
     protected ConversationMediator conversationMediator;
 
     @Container
-    static ArtemisContainer activemqContainer = new ArtemisFixedPortContainer("apache/artemis:2.55.0")
-                                                            .withFixedExposedPort(9999, 61616, InternetProtocol.TCP)
+    static ArtemisContainer activemqContainer = new ArtemisContainer("apache/artemis:2.55.0")
+                                                            .withExposedPorts(61616)
                                                             .withEnv("ANONYMOUS_LOGIN","true");
+
+    @Override
+    protected void setupSettings() {
+        super.setupSettings();
+        useTestBroker();
+    }
+
+    private void useTestBroker() {
+        settingsForCUT.getMessageBusConfiguration().setURL(activemqContainer.getBrokerUrl());
+        settingsForTestClient.getMessageBusConfiguration().setURL(activemqContainer.getBrokerUrl());
+    }
 
     @Override
     protected void initializeCUT() {
@@ -108,7 +116,7 @@ public abstract class DefaultFixtureClientIT extends IntegrationTest {
                 throw new RuntimeException(e);
             }
         }
-        settingsForTestClient.getMessageBusConfiguration().setURL(activemqContainer.getBrokerUrl());
+        useTestBroker();
         messageBus = new ActiveMQMessageBus(settingsForTestClient, securityManager);
         MessageBusManager.clear();
         MessageBusManager.injectCustomMessageBus(MessageBusManager.DEFAULT_MESSAGE_BUS, messageBus);

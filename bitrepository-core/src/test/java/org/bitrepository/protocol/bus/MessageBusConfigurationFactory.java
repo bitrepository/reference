@@ -26,6 +26,10 @@ package org.bitrepository.protocol.bus;
 
 import org.bitrepository.settings.repositorysettings.MessageBusConfiguration;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.ServerSocket;
+
 /**
  * Consider moving definitions to disk
  */
@@ -41,7 +45,15 @@ public class MessageBusConfigurationFactory {
     
     public static MessageBusConfiguration createEmbeddedMessageBusConfiguration() {
         MessageBusConfiguration config = new MessageBusConfiguration();
-        config.setURL("tcp://localhost:61616");
+        config.setURL("tcp://localhost:" + findFreePort());
         return config;
+    }
+
+    private static int findFreePort() {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }
