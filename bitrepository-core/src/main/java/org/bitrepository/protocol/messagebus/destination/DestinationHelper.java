@@ -3,7 +3,7 @@
  * * Bitmagasin integrationstest
  *
  * %%
- * Copyright (C) 2010 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The State and University Library, The Royal Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -23,6 +23,8 @@
 
 package org.bitrepository.protocol.messagebus.destination;
 
+import java.lang.reflect.InvocationTargetException;
+
 /**
  * Provides destination utilities.
  */
@@ -35,15 +37,18 @@ public class DestinationHelper {
      * Create a <code>DestinationHelper</code> object with the specified characteristics
      *
      * @param componentID                       The componentID to use for the destination.
-     * @param receiverDestinationIDFactoryClass The class to use for constructing receiverDestinationID.
-     *                                          See {@link ReceiverDestinationIDFactory} for possible subclasses.
+     * @param receiverDestinationIDFactoryClass The fully qualified name of the class
+     *                                          to use for constructing receiverDestinationID
+     *                                          or null to use the default factory for receiverDestinationIDs.
+     *                                          The class must implement {@see ReceiverDestinationIDFactory}.
      * @param collectionDestinationID           The collection ID for the destination
      */
-    public DestinationHelper(String componentID, String receiverDestinationIDFactoryClass, String collectionDestinationID) {
+    public DestinationHelper(
+            String componentID, String receiverDestinationIDFactoryClass, String collectionDestinationID) {
         this.componentID = componentID;
         this.collectionDestinationID = collectionDestinationID;
 
-        receiverDestinationIDFactory = createReceiverDestinationIDFactory(receiverDestinationIDFactoryClass.trim());
+        receiverDestinationIDFactory = createReceiverDestinationIDFactory(receiverDestinationIDFactoryClass);
     }
 
     /**
@@ -60,9 +65,10 @@ public class DestinationHelper {
             return new DefaultReceiverDestinationIDFactory();
         } else {
             try {
-                return (ReceiverDestinationIDFactory) Class.forName(receiverDestinationIDFactoryClass)
-                        .getDeclaredConstructor().newInstance();
-            } catch (Exception e) {
+                return (ReceiverDestinationIDFactory)
+                        Class.forName(receiverDestinationIDFactoryClass.trim()).getDeclaredConstructor().newInstance();
+            } catch (ClassNotFoundException | InvocationTargetException | InstantiationException |
+                     IllegalAccessException | NoSuchMethodException | ClassCastException e) {
                 throw new RuntimeException("Unable to instantiate ReceiverDestinationIDFactory " +
                         receiverDestinationIDFactoryClass +
                         " as defined in ReferenceSettings->GeneralSettings->ReceiverDestinationIDFactory", e);

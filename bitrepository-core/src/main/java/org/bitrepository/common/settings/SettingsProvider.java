@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 - 2011 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The State and University Library, The Royal Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -26,6 +26,7 @@ package org.bitrepository.common.settings;
 
 import org.bitrepository.common.utils.SettingsUtils;
 import org.bitrepository.protocol.messagebus.destination.DestinationHelper;
+import org.bitrepository.settings.referencesettings.GeneralSettings;
 import org.bitrepository.settings.referencesettings.ReferenceSettings;
 import org.bitrepository.settings.repositorysettings.RepositorySettings;
 import org.slf4j.Logger;
@@ -81,8 +82,8 @@ public class SettingsProvider {
 
             settings = new Settings(componentID, receiverDestination, repositorySettings, referenceSettings);
         } catch (RuntimeException re) {
-            // We need to ensure this is logged, as the method caller may not have implemented a fault barrier and this
-            // exception is properly fatal.
+            // We need to ensure this is logged as the method caller may not have implemented a fault barrier and this
+            // exception is probably fatal.
             log.error("Failed to load settings", re);
             throw re;
         }
@@ -107,9 +108,9 @@ public class SettingsProvider {
      */
     protected String getReceiverDestination(ReferenceSettings referenceSettings, RepositorySettings repositorySettings) {
         String receiverDestinationIDFactoryClass = null;
-        if (referenceSettings.getGeneralSettings() != null) {
-            receiverDestinationIDFactoryClass =
-                    referenceSettings.getGeneralSettings().getReceiverDestinationIDFactoryClass();
+        GeneralSettings generalSettings = referenceSettings.getGeneralSettings();
+        if (generalSettings != null) {
+            receiverDestinationIDFactoryClass = generalSettings.getReceiverDestinationIDFactoryClass();
         }
 
         DestinationHelper dh = new DestinationHelper(
