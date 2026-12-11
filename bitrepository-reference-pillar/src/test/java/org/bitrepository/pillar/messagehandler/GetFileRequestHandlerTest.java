@@ -1,6 +1,7 @@
 package org.bitrepository.pillar.messagehandler;
 
 import org.bitrepository.TestGroups;
+import org.bitrepository.bitrepositoryelements.AuditTrailEvent;
 import org.bitrepository.bitrepositoryelements.FileAction;
 import org.bitrepository.bitrepositoryelements.FilePart;
 import org.bitrepository.bitrepositoryelements.ResponseCode;
@@ -8,8 +9,6 @@ import org.bitrepository.bitrepositorymessages.GetFileFinalResponse;
 import org.bitrepository.bitrepositorymessages.GetFileProgressResponse;
 import org.bitrepository.bitrepositorymessages.GetFileRequest;
 import org.bitrepository.bitrepositorymessages.MessageResponse;
-import org.bitrepository.pillar.common.FileInfoStub;
-import org.bitrepository.pillar.store.StorageModel;
 import org.bitrepository.service.exception.InvalidMessageException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,7 +16,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.ByteArrayInputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,13 +27,6 @@ import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.CORR
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.FILE_ID;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.PILLAR_ID;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.assertResponseCode;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 class GetFileRequestHandlerTest {
     private static final String FILE_CONTENT = "abcdefgh";
@@ -44,19 +35,18 @@ class GetFileRequestHandlerTest {
     Path tempDir;
 
     private MessageHandlerFixture fixture;
-    private StorageModel model;
+    private StubStorageModel model;
     private String collectionID;
     private GetFileRequestHandler handler;
 
     @BeforeEach
-    void setUp() throws Exception {
+    void setUp() {
         fixture = new MessageHandlerFixture(tempDir);
         model = fixture.model();
         collectionID = fixture.collectionID();
         handler = new GetFileRequestHandler(fixture.context(), model);
-        byte[] content = FILE_CONTENT.getBytes(StandardCharsets.UTF_8);
-        when(model.getFileInfoForActualFile(FILE_ID, collectionID)).thenAnswer(invocation ->
-                new FileInfoStub(FILE_ID, 0L, (long) content.length, new ByteArrayInputStream(content)));
+        model.knownFileIDs.add(FILE_ID);
+        model.fileContent = FILE_CONTENT.getBytes(StandardCharsets.UTF_8);
     }
 
     @Test
@@ -77,8 +67,13 @@ class GetFileRequestHandlerTest {
         Assertions.assertEquals(ResponseCode.OPERATION_COMPLETED, finalResponse.getResponseInfo().getResponseCode());
         Assertions.assertEquals(FILE_ID, finalResponse.getFileID());
         Assertions.assertEquals(request.getFileAddress(), finalResponse.getFileAddress());
-        verify(fixture.auditManager()).addAuditEvent(eq(collectionID), eq(FILE_ID), eq(CLIENT_ID), any(), any(),
-                eq(FileAction.GET_FILE), eq(CORRELATION_ID), any());
+        List<AuditTrailEvent> audits = fixture.auditEvents();
+        Assertions.assertEquals(1, audits.size());
+        AuditTrailEvent audit = audits.getFirst();
+        Assertions.assertEquals(FILE_ID, audit.getFileID());
+        Assertions.assertEquals(CLIENT_ID, audit.getActorOnFile());
+        Assertions.assertEquals(FileAction.GET_FILE, audit.getActionOnFile());
+        Assertions.assertEquals(CORRELATION_ID, audit.getOperationID());
     }
 
     @Test
@@ -99,15 +94,15 @@ class GetFileRequestHandlerTest {
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
-    void unknownFileIsRejectedBeforeAnyResponse() throws Exception {
-        doThrow(new InvalidMessageException(ResponseCode.FILE_NOT_FOUND_FAILURE, "No such file"))
-                .when(model).verifyFileExists(FILE_ID, collectionID);
+    void unknownFileIsRejectedBeforeAnyResponse() {
+        model.knownFileIDs.clear();
 
         InvalidMessageException e = Assertions.assertThrows(InvalidMessageException.class,
                 () -> handler.processRequest(createRequest(fixture.deliveryAddress("unused")), fixture.messageContext()));
 
         assertResponseCode(ResponseCode.FILE_NOT_FOUND_FAILURE, e);
-        verifyNoInteractions(fixture.responseDispatcher(), fixture.auditManager());
+        Assertions.assertEquals(List.of(), fixture.dispatchedResponses());
+        Assertions.assertEquals(List.of(), fixture.auditEvents());
     }
 
     @Test
@@ -120,7 +115,7 @@ class GetFileRequestHandlerTest {
         List<MessageResponse> responses = fixture.dispatchedResponses();
         Assertions.assertEquals(1, responses.size(), "Only the progress response should have been sent");
         Assertions.assertInstanceOf(GetFileProgressResponse.class, responses.get(0));
-        verify(fixture.auditManager(), never()).addAuditEvent(any(), any(), any(), any(), any(), any(), any(), any());
+        Assertions.assertEquals(List.of(), fixture.auditEvents());
     }
 
     @Test
@@ -131,7 +126,7 @@ class GetFileRequestHandlerTest {
 
         Assertions.assertThrows(IllegalArgumentException.class,
                 () -> handler.processRequest(request, fixture.messageContext()));
-        verifyNoInteractions(fixture.responseDispatcher());
+        Assertions.assertEquals(List.of(), fixture.dispatchedResponses());
     }
 
     @Test

@@ -8,7 +8,7 @@ import org.bitrepository.bitrepositorymessages.GetFileIDsFinalResponse;
 import org.bitrepository.bitrepositorymessages.GetFileIDsRequest;
 import org.bitrepository.bitrepositorymessages.MessageResponse;
 import org.bitrepository.common.utils.CalendarUtils;
-import org.bitrepository.pillar.store.StorageModel;
+import org.bitrepository.pillar.messagehandler.StubStorageModel.Query;
 import org.bitrepository.pillar.store.checksumdatabase.ExtractedFileIDsResultSet;
 import org.bitrepository.service.exception.InvalidMessageException;
 import org.junit.jupiter.api.Assertions;
@@ -22,15 +22,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.CLIENT_ID;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.CORRELATION_ID;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.FILE_ID;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.PILLAR_ID;
+import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.assertNoTemporaryResultFile;
 import static org.bitrepository.pillar.messagehandler.MessageHandlerFixture.assertResponseCode;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 class GetFileIDsRequestHandlerTest {
     private static final String OTHER_FILE_ID = "other-test-file";
@@ -39,7 +38,7 @@ class GetFileIDsRequestHandlerTest {
     Path tempDir;
 
     private MessageHandlerFixture fixture;
-    private StorageModel model;
+    private StubStorageModel model;
     private String collectionID;
     private GetFileIDsRequestHandler handler;
 
@@ -54,8 +53,7 @@ class GetFileIDsRequestHandlerTest {
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void returnsAllFileIDsInTheFinalResponse() throws Exception {
-        when(model.getFileIDsResultSet(null, (Instant) null, null, null, collectionID))
-                .thenReturn(resultSet(FILE_ID, OTHER_FILE_ID));
+        model.fileIDs = resultSet(FILE_ID, OTHER_FILE_ID);
 
         handler.processRequest(createRequest(allFiles()), fixture.messageContext());
 
@@ -72,12 +70,12 @@ class GetFileIDsRequestHandlerTest {
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void returnsTheSingleRequestedFileID() throws Exception {
-        when(model.hasFileID(FILE_ID, collectionID)).thenReturn(true);
-        when(model.getFileIDsResultSet(FILE_ID, (Instant) null, null,
-                null, collectionID)).thenReturn(resultSet(FILE_ID));
+        model.knownFileIDs.add(FILE_ID);
+        model.fileIDs = resultSet(FILE_ID);
 
         handler.processRequest(createRequest(singleFile()), fixture.messageContext());
 
+        Assertions.assertEquals(new Query(FILE_ID, null, null, null, collectionID, null), model.lastQuery);
         GetFileIDsFinalResponse finalResponse = (GetFileIDsFinalResponse) fixture.dispatchedResponses().get(1);
         Assertions.assertEquals(List.of(FILE_ID), deliveredFileIDs(finalResponse));
     }
@@ -87,9 +85,8 @@ class GetFileIDsRequestHandlerTest {
     void passesRestrictionsToTheModelAndMarksPartialResults() throws Exception {
         Instant minTime = Instant.parse("2020-01-01T00:00:00Z");
         Instant maxTime = Instant.parse("2021-01-01T00:00:00Z");
-        ExtractedFileIDsResultSet results = resultSet(FILE_ID);
-        results.reportMoreEntriesFound();
-        when(model.getFileIDsResultSet(null, minTime, maxTime, 1L, collectionID)).thenReturn(results);
+        model.fileIDs = resultSet(FILE_ID);
+        model.fileIDs.reportMoreEntriesFound();
         GetFileIDsRequest request = createRequest(allFiles());
         request.setMinTimestamp(CalendarUtils.getXmlGregorianCalendar(minTime));
         request.setMaxTimestamp(CalendarUtils.getXmlGregorianCalendar(maxTime));
@@ -97,6 +94,7 @@ class GetFileIDsRequestHandlerTest {
 
         handler.processRequest(request, fixture.messageContext());
 
+        Assertions.assertEquals(new Query(null, minTime, maxTime, 1L, collectionID, null), model.lastQuery);
         GetFileIDsFinalResponse finalResponse = (GetFileIDsFinalResponse) fixture.dispatchedResponses().get(1);
         Assertions.assertEquals(Boolean.TRUE, finalResponse.isPartialResult());
     }
@@ -104,20 +102,17 @@ class GetFileIDsRequestHandlerTest {
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void unknownFileIsRejectedBeforeAnyResponse() {
-        when(model.hasFileID(FILE_ID, collectionID)).thenReturn(false);
-
         InvalidMessageException e = Assertions.assertThrows(InvalidMessageException.class,
                 () -> handler.processRequest(createRequest(singleFile()), fixture.messageContext()));
 
         assertResponseCode(ResponseCode.FILE_NOT_FOUND_FAILURE, e);
-        verifyNoInteractions(fixture.responseDispatcher());
+        Assertions.assertEquals(List.of(), fixture.dispatchedResponses());
     }
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void deliversResultsToTheResultAddress() throws Exception {
-        when(model.getFileIDsResultSet(null, (Instant) null, null, null, collectionID))
-                .thenReturn(resultSet(FILE_ID, OTHER_FILE_ID));
+        model.fileIDs = resultSet(FILE_ID, OTHER_FILE_ID);
         GetFileIDsRequest request = createRequest(allFiles());
         request.setResultAddress(fixture.deliveryAddress("fileids-result"));
 
@@ -135,8 +130,7 @@ class GetFileIDsRequestHandlerTest {
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void failedResultDeliveryGivesFileTransferFailure() {
-        when(model.getFileIDsResultSet(null, (Instant) null, null,
-                null, collectionID)).thenReturn(resultSet(FILE_ID));
+        model.fileIDs = resultSet(FILE_ID);
         GetFileIDsRequest request = createRequest(allFiles());
         request.setResultAddress(fixture.undeliverableAddress());
 
@@ -150,6 +144,25 @@ class GetFileIDsRequestHandlerTest {
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
+    void leavesNoTemporaryResultFileAfterDelivery() throws Exception {
+        model.fileIDs = resultSet(FILE_ID);
+        GetFileIDsRequest delivered = createRequest(allFiles());
+        delivered.setCorrelationID(UUID.randomUUID().toString());
+        delivered.setResultAddress(fixture.deliveryAddress("fileids-result"));
+        GetFileIDsRequest undeliverable = createRequest(allFiles());
+        undeliverable.setCorrelationID(UUID.randomUUID().toString());
+        undeliverable.setResultAddress(fixture.undeliverableAddress());
+
+        handler.processRequest(delivered, fixture.messageContext());
+        Assertions.assertThrows(InvalidMessageException.class,
+                () -> handler.processRequest(undeliverable, fixture.messageContext()));
+
+        assertNoTemporaryResultFile(delivered.getCorrelationID());
+        assertNoTemporaryResultFile(undeliverable.getCorrelationID());
+    }
+
+    @Test
+    @Tag(TestGroups.REGRESSIONTEST)
     void failedResponseDescribesTheRequest() {
         GetFileIDsRequest request = createRequest(singleFile());
 
@@ -157,8 +170,7 @@ class GetFileIDsRequestHandlerTest {
 
         Assertions.assertEquals(request.getFileIDs(), response.getFileIDs());
         Assertions.assertEquals(PILLAR_ID, response.getPillarID());
-        verify(model).getPillarID();
-        verifyNoInteractions(fixture.responseDispatcher());
+        Assertions.assertEquals(List.of(), fixture.dispatchedResponses());
     }
 
     private GetFileIDsRequest createRequest(FileIDs fileIDs) {
