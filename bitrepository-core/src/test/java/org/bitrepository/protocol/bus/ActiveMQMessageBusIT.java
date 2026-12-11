@@ -21,17 +21,23 @@
  */
 package org.bitrepository.protocol.bus;
 
+import jakarta.jms.JMSException;
 import jakarta.jms.Message;
 import jakarta.jms.MessageListener;
 import org.bitrepository.TestGroups;
+import org.bitrepository.bitrepositorymessages.AlarmMessage;
 import org.bitrepository.bitrepositorymessages.DeleteFileRequest;
 import org.bitrepository.bitrepositorymessages.IdentifyPillarsForDeleteFileRequest;
 import org.bitrepository.bitrepositorymessages.IdentifyPillarsForDeleteFileResponse;
+import org.bitrepository.common.settings.Settings;
+import org.bitrepository.common.settings.TestSettingsProvider;
 import org.bitrepository.protocol.CoordinationLayerException;
 import org.bitrepository.protocol.activemq.ActiveMQMessageBus;
 import org.bitrepository.protocol.message.ExampleMessageFactory;
 import org.bitrepository.protocol.messagebus.MessageBusManager;
+import org.bitrepository.protocol.security.DummySecurityManager;
 import org.bitrepository.settings.repositorysettings.MessageBusConfiguration;
+import org.bouncycastle.cms.SignerId;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -42,6 +48,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.TimeUnit;
 
@@ -257,4 +264,57 @@ class ActiveMQMessageBusIT extends GeneralMessageBusIT {
                                 () -> rawMessagebus.getProducer(settingsForTestClient.getCollectionDestination()));
     }
 
+    @Test
+    @Tag(TestGroups.REGRESSIONTEST)
+    public final void closeDeliversMessageBeingReceivedTest() throws Exception {
+        addDescription("Test that a message the message bus is receiving while it is closed still reaches the " +
+                       "listener, instead of being rejected and acknowledged as lost.");
+        addStep("Create a message bus whose message authentication blocks, and send a message to it",
+                "The message bus should start receiving the message and block in the authentication.");
+        Settings settings = TestSettingsProvider.getSettings(getClass().getSimpleName() + "-closeTest");
+        settings.getRepositorySettings().getProtocolSettings().setMessageBusConfiguration(messageBusConfig);
+        BlockingSecurityManager blockingSecurityManager = new BlockingSecurityManager();
+        ActiveMQMessageBus bus = new ActiveMQMessageBus(settings, blockingSecurityManager);
+        String destination = "closeTest-" + System.currentTimeMillis();
+        BlockingQueue<String> receivedCorrelationIDs = new LinkedBlockingDeque<>();
+        bus.addListener(destination, (message, messageContext) ->
+                receivedCorrelationIDs.add(message.getCorrelationID()));
+        AlarmMessage message = ExampleMessageFactory.createMessage(AlarmMessage.class);
+        message.setDestination(destination);
+        bus.sendMessage(message);
+        Assertions.assertTrue(blockingSecurityManager.authenticationStarted.await(10, TimeUnit.SECONDS));
+
+        addStep("Close the message bus while the message is being received, and let the receiving finish once " +
+                "the close is underway", "The message should be delivered to the listener.");
+        Thread closer = Thread.ofPlatform().start(() -> {
+            try {
+                bus.close();
+            } catch (JMSException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(10);
+        while (closer.getState() == Thread.State.RUNNABLE && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        blockingSecurityManager.authenticationMayFinish.countDown();
+        closer.join(TimeUnit.SECONDS.toMillis(30));
+        Assertions.assertEquals(message.getCorrelationID(), receivedCorrelationIDs.poll(10, TimeUnit.SECONDS));
+    }
+
+    private static class BlockingSecurityManager extends DummySecurityManager {
+        private final CountDownLatch authenticationStarted = new CountDownLatch(1);
+        private final CountDownLatch authenticationMayFinish = new CountDownLatch(1);
+
+        @Override
+        public SignerId authenticateMessage(String message, String signature) {
+            authenticationStarted.countDown();
+            try {
+                authenticationMayFinish.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return null;
+        }
+    }
 }

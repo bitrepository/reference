@@ -281,7 +281,7 @@ public class ActiveMQMessageBus implements MessageBus {
     @Override
     public void close() throws JMSException {
         log.info("Closing message bus: {}", configuration);
-        try (connectionFactory; connection; consumerSession; producerSession; receivedMessageHandler) {
+        try (connectionFactory; connection; producerSession; receivedMessageHandler; consumerSession) {
             log.debug("Closing producer session, consumer session and connection.");
         }
     }
