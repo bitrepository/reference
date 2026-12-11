@@ -52,6 +52,7 @@ import org.bitrepository.protocol.security.MessageSigner;
 import org.bitrepository.protocol.security.OperationAuthorizer;
 import org.bitrepository.protocol.security.PermissionStore;
 import org.bitrepository.protocol.security.SecurityManager;
+import org.bitrepository.settings.referencesettings.PillarSettings;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -62,10 +63,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.activemq.ArtemisContainer;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.InternetProtocol;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.lifecycle.Startables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.io.BufferedInputStream;
@@ -76,6 +75,7 @@ import java.io.UncheckedIOException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.bitrepository.common.utils.AllureTestUtils.isTestRunning;
 
@@ -87,7 +87,7 @@ import static org.bitrepository.common.utils.AllureTestUtils.isTestRunning;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ExtendWith(SuiteInfoParameterResolver.class)
-@Testcontainers(parallel = true, disabledWithoutDocker = true)
+@Testcontainers(disabledWithoutDocker = true)
 public abstract class PillarIntegrationIT extends IntegrationTest {
     /**
      * The path to the directory containing the integration test configuration files
@@ -113,20 +113,15 @@ public abstract class PillarIntegrationIT extends IntegrationTest {
     protected static ClientEventLogger clientEventHandler;
     private static final Logger log = LoggerFactory.getLogger(PillarIntegrationIT.class);
 
-    @Container
-    static ArtemisContainer activemq = new ArtemisFixedPortContainer("apache/artemis:2.55.0")
-                                                .withFixedExposedPort(61616, 61616, InternetProtocol.TCP)
+    static ArtemisContainer activemq = new ArtemisContainer("apache/artemis:2.55.0")
+                                                .withExposedPorts(61616)
                                                    .withEnv("ANONYMOUS_LOGIN","true");
-    @Container
-    static PostgreSQLContainer auditTrailDB = new PostgresFixedPortContainer("postgres:18-alpine")
-                                                      .withFixedExposedPort(65432, 5432, InternetProtocol.TCP)
+    static PostgreSQLContainer auditTrailDB = new PostgreSQLContainer("postgres:18-alpine")
                                                       .withDatabaseName("auditcontributerdb")
                                                       .withUsername("testcontainerUser")
                                                       .withPassword("testcontainerPassword")
                                                       .withLabel("purpose","auditcontributerdb");
-    @Container
-    static PostgreSQLContainer checksumDB = new PostgresFixedPortContainer("postgres:18-alpine")
-                                                      .withFixedExposedPort(54321, 5432, InternetProtocol.TCP)
+    static PostgreSQLContainer checksumDB = new PostgreSQLContainer("postgres:18-alpine")
                                                       .withDatabaseName("checksumdb")
                                                       .withUsername("testcontainerUser")
                                                       .withPassword("testcontainerPassword")
@@ -154,6 +149,7 @@ public abstract class PillarIntegrationIT extends IntegrationTest {
         }
         super.initializeSuite(testInfo);
 
+        startTestContainers();
         setupRealMessageBus();
 
 
@@ -231,7 +227,6 @@ public abstract class PillarIntegrationIT extends IntegrationTest {
     protected void setupRealMessageBus() {
         if (!useEmbeddedMessageBus()) {
             MessageBusManager.clear();
-            startContainer(activemq);
             messageBus = MessageBusManager.getMessageBus(settingsForCUT, securityManager);
         } else {
             messageBus = new SimpleMessageBus();
@@ -245,14 +240,28 @@ public abstract class PillarIntegrationIT extends IntegrationTest {
         }
     }
 
-    private static void startContainer(final GenericContainer<?> container) {
-        container.start();
-        while (!container.isRunning()) {
-            try {
-                Thread.sleep(2000);
-            } catch (InterruptedException e) {
-                throw new RuntimeException(e);
-            }
+    private void startTestContainers() {
+        if (testConfiguration.useEmbeddedPillar()) {
+            Startables.deepStart(activemq, auditTrailDB, checksumDB).join();
+            useTestContainers();
+        }
+    }
+
+    @Override
+    protected void setupSettings() {
+        super.setupSettings();
+        if (testConfiguration.useEmbeddedPillar()) {
+            useTestContainers();
+        }
+    }
+
+    /// The settings are reloaded from XML before every test, so the containers' random ports have to be applied again.
+    private void useTestContainers() {
+        for (Settings settings : List.of(settingsForCUT, settingsForTestClient)) {
+            settings.getMessageBusConfiguration().setURL(activemq.getBrokerUrl());
+            PillarSettings pillarSettings = settings.getReferenceSettings().getPillarSettings();
+            pillarSettings.getAuditTrailContributerDatabase().setDatabaseURL(auditTrailDB.getJdbcUrl());
+            pillarSettings.getChecksumDatabase().setDatabaseURL(checksumDB.getJdbcUrl());
         }
     }
 
@@ -266,8 +275,6 @@ public abstract class PillarIntegrationIT extends IntegrationTest {
      */
     protected void startEmbeddedPillar(SuiteInfo testInfo) {
         if (testConfiguration.useEmbeddedPillar()) {
-            startContainer(auditTrailDB);
-            startContainer(checksumDB);
             SettingsUtils.initialize(settingsForCUT);
             //TODO the tags are for the tags on the class, not the method
             // And they are not the tags from Suite, so you will not get the behaivour you want...

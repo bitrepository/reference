@@ -35,8 +35,10 @@ public class LocalActiveMQBroker {
     private final Logger log = LoggerFactory.getLogger(getClass());
 
     private final EmbeddedActiveMQ server;
+    private final String url;
 
     public LocalActiveMQBroker(MessageBusConfiguration configuration) {
+        url = configuration.getURL();
         try {
             Configuration config = new ConfigurationImpl()
                     .setPersistenceEnabled(false)
@@ -55,6 +57,10 @@ public class LocalActiveMQBroker {
             server.start();
         } catch (Exception e) {
             throw new RuntimeException(e);
+        }
+        if (!server.getActiveMQServer().isActive()) {
+            throw new IllegalStateException("Embedded Artemis broker failed to activate on " + url
+                    + ", see the log for the cause (e.g. port already in use)");
         }
     }
 

@@ -53,7 +53,6 @@ import org.bitrepository.integrityservice.workflow.IntegrityContributors;
 import org.bitrepository.integrityservice.workflow.step.FullUpdateChecksumsStep;
 import org.bitrepository.integrityservice.workflow.step.HandleMissingChecksumsStep;
 import org.bitrepository.integrityservice.workflow.step.UpdateChecksumsStep;
-import org.bitrepository.pillar.integration.PostgresFixedPortContainer;
 import org.bitrepository.service.database.DBConnector;
 import org.bitrepository.service.database.DatabaseUtils;
 import org.bitrepository.service.exception.WorkflowAbortedException;
@@ -65,7 +64,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
-import org.testcontainers.containers.InternetProtocol;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -102,21 +100,8 @@ class MissingChecksumTests {
 
     IntegrityReporter reporter;
 
-    /// Is NOT unused
-    ///
-    /// Creates a postgres server on port 9876 which match the requirement from
-    /// ```
-    /// <integritydatabase>
-    ///     <driverclass>org.postgresql.Driver</driverclass>
-    ///     <databaseurl>jdbc:postgresql://localhost:9876/integrityDB</databaseurl>
-    ///     <username>testcontainerUser</username>
-    ///     <password>testcontainerPassword</password>
-    /// </integritydatabase>
-    /// ```
-    /// from bitrepository-core/src/test/resources/settings/xml/bitrepository-devel/ReferenceSettings.xml
     @Container
-    static PostgreSQLContainer postgreSQLContainer = new PostgresFixedPortContainer("postgres:18-alpine")
-                                                     .withFixedExposedPort(9876, 5432, InternetProtocol.TCP)
+    static PostgreSQLContainer postgreSQLContainer = new PostgreSQLContainer("postgres:18-alpine")
                                                      .withDatabaseName("integrityDB")
                                                      .withUsername("testcontainerUser")
                                                      .withPassword("testcontainerPassword")
@@ -125,6 +110,8 @@ class MissingChecksumTests {
     @BeforeAll
     public void beforeAll() throws Exception {
         settings = TestSettingsProvider.reloadSettings("IntegrityCheckingUnderTest");
+        settings.getReferenceSettings().getIntegrityServiceSettings().getIntegrityDatabase()
+                .setDatabaseURL(postgreSQLContainer.getJdbcUrl());
         SettingsUtils.initialize(settings);
         IntegrityDatabaseCreator integrityDatabaseCreator = new IntegrityDatabaseCreator();
         integrityDatabaseCreator.createIntegrityDatabase(settings, "sql/postgres/integrityDBCreation.sql", "sql/postgres/integrityDB7to8migration.sql");

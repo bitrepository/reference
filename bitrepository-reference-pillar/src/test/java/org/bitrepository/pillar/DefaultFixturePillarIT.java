@@ -26,7 +26,6 @@ package org.bitrepository.pillar;
 
 import jakarta.jms.JMSException;
 import org.bitrepository.common.settings.Settings;
-import org.bitrepository.pillar.integration.ArtemisFixedPortContainer;
 import org.bitrepository.protocol.IntegrationTest;
 import org.bitrepository.protocol.activemq.ActiveMQMessageBus;
 import org.bitrepository.protocol.bus.MessageReceiver;
@@ -35,7 +34,6 @@ import org.bitrepository.settings.repositorysettings.Collection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.activemq.ArtemisContainer;
-import org.testcontainers.containers.InternetProtocol;
 import org.testcontainers.junit.jupiter.Container;
 
 import java.util.List;
@@ -48,8 +46,8 @@ public abstract class DefaultFixturePillarIT extends IntegrationTest {
     protected MessageReceiver clientReceiver;
 
     @Container
-    static ArtemisContainer activemq = new ArtemisFixedPortContainer("apache/artemis:2.55.0")
-                                            .withFixedExposedPort(9999, 61616, InternetProtocol.TCP)
+    static ArtemisContainer activemq = new ArtemisContainer("apache/artemis:2.55.0")
+                                            .withExposedPorts(61616)
                                             .withEnv("ANONYMOUS_LOGIN","true");
 
     /**
@@ -60,6 +58,18 @@ public abstract class DefaultFixturePillarIT extends IntegrationTest {
         Settings settings = super.loadSettings(componentID);
         updateSettingsWithSpecificPillarID(settings, componentID);
         return settings;
+    }
+
+    @Override
+    protected void setupSettings() {
+        super.setupSettings();
+        useTestBroker();
+    }
+
+    /// The settings are reloaded from XML before every test, so the broker's random port has to be applied again.
+    private void useTestBroker() {
+        settingsForCUT.getMessageBusConfiguration().setURL(activemq.getBrokerUrl());
+        settingsForTestClient.getMessageBusConfiguration().setURL(activemq.getBrokerUrl());
     }
 
     @Override
@@ -84,6 +94,7 @@ public abstract class DefaultFixturePillarIT extends IntegrationTest {
             }
         }
 
+        useTestBroker();
         messageBus = new ActiveMQMessageBus(settingsForTestClient, securityManager);
         MessageBusManager.clear();
         MessageBusManager.injectCustomMessageBus(MessageBusManager.DEFAULT_MESSAGE_BUS, messageBus);

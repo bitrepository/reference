@@ -29,7 +29,6 @@ import org.bitrepository.bitrepositorymessages.AlarmMessage;
 import org.bitrepository.bitrepositorymessages.Message;
 import org.bitrepository.common.settings.Settings;
 import org.bitrepository.common.settings.TestSettingsProvider;
-import org.bitrepository.pillar.integration.ArtemisFixedPortContainer;
 import org.bitrepository.protocol.MessageContext;
 import org.bitrepository.protocol.activemq.ActiveMQMessageBus;
 import org.bitrepository.protocol.bus.LocalActiveMQBroker;
@@ -45,10 +44,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.testcontainers.activemq.ArtemisContainer;
-import org.testcontainers.containers.InternetProtocol;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -56,6 +51,8 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addStep;
@@ -63,11 +60,10 @@ import static org.bitrepository.common.utils.AllureTestUtils.addStep;
 /**
  * Stress testing of the messagebus.
  * <p>
- * TODO Important note for testers:
+ * Important note for testers:
  * The number of listeners should be regulated through the 'NUMBER_OF_LISTENERS' constant.
- * When using many listeners, the DEFAULT_WAIT_TIME should be increased, e.g. 5000 for 25 listeners
- * and 15000 for 100 listeners.
- * Otherwise it is not ensured, that all the messagelisteners will receive all the messages before the validation.
+ * After the sending stops, the test waits up to 'MAX_DRAIN_TIME' for all the listeners to receive all the messages
+ * before the validation.
  * <p>
  * Also, the shutdown of the messagelisteners can generate some noise, which will make it impossible to retrieve the
  * output data from the console. Therefore the results can be written to a file after the test.
@@ -85,6 +81,11 @@ public class MessageBusNumberOfListenersStressTest {
      * The time for the whole test.
      */
     private static final long TIME_FRAME = 60000L;
+    /**
+     * The maximum time to wait for all the listeners to receive all the sent messages.
+     * The fastest listener drives the sending, so the slower ones can lag thousands of messages behind on a busy host.
+     */
+    private static final long MAX_DRAIN_TIME = 60000L;
     /**
      * The number of message listeners in the test.
      */
@@ -116,7 +117,7 @@ public class MessageBusNumberOfListenersStressTest {
     /**
      * Whether more messages should be sent.
      */
-    private static boolean sendMoreMessages = true;
+    private static volatile boolean sendMoreMessages = true;
     private Settings settings;
     private String testQueue;
 
@@ -251,19 +252,22 @@ public class MessageBusNumberOfListenersStressTest {
             addStep("Stop sending more messages and await all the messages to be received by all the listeners",
                     "Should be Ok");
             sendMoreMessages = false;
-            try {
-                Thread.sleep(DEFAULT_WAIT_TIME);
-            } catch (InterruptedException e) {
-                Assertions.fail(e);
+            long drainDeadline = System.currentTimeMillis() + MAX_DRAIN_TIME;
+            while (!allMessagesReceived() && System.currentTimeMillis() < drainDeadline) {
+                Thread.sleep(100);
             }
 
             addStep("Verifying the amount of message sent '" + idReached + "' has been received by all '"
                     + NUMBER_OF_LISTENERS + "' listeners", "Should be the same amount for each listener, and the same "
                     + "amount as the correlation ID of the message");
+            String countPerListener = listeners.stream()
+                    .map(listener -> String.valueOf(listener.getCount()))
+                    .collect(Collectors.joining(", "));
             Assertions.assertEquals(idReached * NUMBER_OF_LISTENERS, messageReceived, "Reached message Id " + idReached + " thus" +
                     " each message of the " + NUMBER_OF_LISTENERS + " listener "
                     + "should have received " + idReached + " message, though they have received "
-                    + messageReceived + " message all together.");
+                    + messageReceived + " message all together within " + MAX_DRAIN_TIME + " ms after the sending "
+                    + "stopped. Per listener: " + countPerListener);
             for (NotificationMessageListener listener : listeners) {
                 Assertions.assertTrue((listener.getCount() == idReached),
                         "Should have received " + idReached + " messages, but has received "
@@ -333,6 +337,10 @@ public class MessageBusNumberOfListenersStressTest {
         messageReceived++;
     }
 
+    private static synchronized boolean allMessagesReceived() {
+        return messageReceived >= idReached * NUMBER_OF_LISTENERS;
+    }
+
     /**
      * Messagelistener which notifies the 'handleMessageDistribution' method with the correlation id whenever
      * a message it received.
@@ -344,9 +352,9 @@ public class MessageBusNumberOfListenersStressTest {
          */
         private final MessageBus bus;
         /**
-         * The amount of messages received.
+         * The amount of messages received. Atomic, as the message bus delivers messages on concurrent threads.
          */
-        private int count;
+        private final AtomicInteger count = new AtomicInteger();
         private final String queueName;
 
         /**
@@ -356,7 +364,6 @@ public class MessageBusNumberOfListenersStressTest {
          */
         public NotificationMessageListener(Settings settings, SecurityManager securityManager, String queueName) {
             this.bus = new ActiveMQMessageBus(settings, securityManager);
-            this.count = 0;
             this.queueName = queueName;
 
             bus.addListener(queueName, this);
@@ -380,12 +387,12 @@ public class MessageBusNumberOfListenersStressTest {
          * @return The number of message received by this.
          */
         public int getCount() {
-            return count;
+            return count.get();
         }
 
         @Override
         public void onMessage(Message message, MessageContext messageContext) {
-            count++;
+            count.incrementAndGet();
             int receivedId = Integer.parseInt(message.getCorrelationID());
             handleMessageDistribution(receivedId);
         }

@@ -34,7 +34,6 @@ import org.bitrepository.integrityservice.cache.database.DerbyIntegrityDAO;
 import org.bitrepository.integrityservice.cache.database.IntegrityDAO;
 import org.bitrepository.integrityservice.cache.database.IntegrityDatabaseCreator;
 import org.bitrepository.integrityservice.cache.database.PostgresIntegrityDAO;
-import org.bitrepository.pillar.integration.PostgresFixedPortContainer;
 import org.bitrepository.service.database.DBConnector;
 import org.bitrepository.service.database.DatabaseManager;
 import org.bitrepository.service.database.DatabaseUtils;
@@ -43,7 +42,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestInstance;
 import org.testcontainers.containers.BindMode;
-import org.testcontainers.containers.InternetProtocol;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -58,21 +56,8 @@ public abstract class IntegrityDatabaseTestCase {
     public static final String INTEGRITYTEST = "integritytest";
     protected Settings settings;
 
-    /// Is NOT unused
-    ///
-    /// Creates a postgres server on port 9876 which match the requirement from
-    /// ```
-    /// <integritydatabase>
-    ///     <driverclass>org.postgresql.Driver</driverclass>
-    ///     <databaseurl>jdbc:postgresql://localhost:9876/integrityDB</databaseurl>
-    ///     <username>testcontainerUser</username>
-    ///     <password>testcontainerPassword</password>
-    /// </integritydatabase>
-    /// ```
-    /// from bitrepository-core/src/test/resources/settings/xml/bitrepository-devel/ReferenceSettings.xml
     @Container
-    static PostgreSQLContainer integrityDB = new PostgresFixedPortContainer("postgres:18-alpine")
-                                                 .withFixedExposedPort(9876, 5432, InternetProtocol.TCP)
+    static PostgreSQLContainer integrityDB = new PostgreSQLContainer("postgres:18-alpine")
                                                  .withDatabaseName("integrityDB")
                                                  .withUsername("testcontainerUser")
                                                  .withPassword("testcontainerPassword")
@@ -89,6 +74,8 @@ public abstract class IntegrityDatabaseTestCase {
     @BeforeAll
     public void beforeAll() throws DatatypeConfigurationException {
         settings = TestSettingsProvider.reloadSettings("IntegrityCheckingUnderTest");
+        settings.getReferenceSettings().getIntegrityServiceSettings().getIntegrityDatabase()
+                .setDatabaseURL(integrityDB.getJdbcUrl());
         customizeSettings();
         SettingsUtils.initialize(settings);
     }
