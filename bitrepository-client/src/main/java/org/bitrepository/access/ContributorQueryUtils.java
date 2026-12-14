@@ -22,22 +22,23 @@
 package org.bitrepository.access;
 
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.stream.Collectors;
 
 public class ContributorQueryUtils {
 
     /**
-     * Used to create a <code>ContributorQuery[]</code> array in case no array is defined.
+     * Used to create the contributor queries in case none are defined.
      *
      * @param contributorIDs The collection of contributor IDs to create ContributorQueries for
-     * @return A <code>ContributorQuery[]</code> array requesting all results from all the defined contributors.
+     * @return One query per contributor, in the iteration order of <code>contributorIDs</code>, requesting all results
+     * from all the defined contributors.
      */
-    public static ContributorQuery[] createFullContributorQuery(Collection<String> contributorIDs) {
+    public static List<ContributorQuery> createFullContributorQuery(Collection<String> contributorIDs) {
         return contributorIDs.stream()
                 .map(contributor -> new ContributorQuery(contributor, null, (Instant) null, null))
-                .toArray(ContributorQuery[]::new);
+                .toList();
     }
 
     /**
@@ -46,8 +47,8 @@ public class ContributorQueryUtils {
      * @param queries The contributor queries to extract the ContributorIDs from
      * @return The collection of distinct ContributorIDs in the supplied queries
      */
-    public static Collection<String> getContributors(ContributorQuery[] queries) {
-        return Arrays.stream(queries)
+    public static Collection<String> getContributors(List<? extends ContributorQuery> queries) {
+        return queries.stream()
                 .map(ContributorQuery::getComponentID)
                 .collect(Collectors.toSet());
     }

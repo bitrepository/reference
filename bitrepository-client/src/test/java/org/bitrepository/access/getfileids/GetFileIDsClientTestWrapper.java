@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 - 2011 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as 
@@ -29,7 +29,7 @@ import org.bitrepository.access.ContributorQuery;
 import org.bitrepository.client.eventhandler.EventHandler;
 
 import java.net.URL;
-import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -48,13 +48,13 @@ public class GetFileIDsClientTestWrapper implements GetFileIDsClient {
     }
 
     @Override
-    public void getFileIDs(String collectionID, ContributorQuery[] contributorQueries, String fileID,
+    public void getFileIDs(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
                            URL addressForResult, EventHandler eventHandler) {
         String stepName = "Calling getFileIDs for: " + (fileID != null ? fileID : "all files");
         
         String details = String.format(Locale.ROOT,
                 "Collection: %s%nContributor Queries: %s%nAddress for Result: %s%nEventHandler: %s",
-                collectionID, contributorQueries == null ? "null" : Arrays.asList(contributorQueries),
+                collectionID, contributorQueries,
                 addressForResult, eventHandler);
 
         Allure.step(stepName, () -> {

@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Reference Pillar
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addStep;
@@ -60,13 +61,13 @@ public class MultipleCollectionIT extends PillarIntegrationIT {
         ContributorQuery query =
                 new ContributorQuery(getPillarID(), (Instant) null, (Instant) null, null);
         Assertions.assertEquals(1, clientProvider.getGetFileIDsClient().getGetFileIDs(
-                nonDefaultCollectionId, new ContributorQuery[]{query}, nonDefaultFileId, defaultFileUrl, null).size());
+                nonDefaultCollectionId, List.of(query), nonDefaultFileId, defaultFileUrl, null).size());
 
         addStep("Send a getFileIDs for the file in the other collections",
                 "The file should not be found here");
         try {
             clientProvider.getGetFileIDsClient().getGetFileIDs(
-                    collectionID, new ContributorQuery[]{query}, nonDefaultFileId, defaultFileUrl, null).size();
+                    collectionID, List.of(query), nonDefaultFileId, defaultFileUrl, null).size();
             Assertions.fail("Should have throw a NegativeResponseException as the file doesn't exist in the default " +
                     "collection");
         } catch (NegativeResponseException nre) {

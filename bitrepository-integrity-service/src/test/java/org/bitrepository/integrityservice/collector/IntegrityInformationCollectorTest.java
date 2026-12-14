@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Integrity Service
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -32,25 +32,19 @@ import org.bitrepository.bitrepositoryelements.ChecksumSpecTYPE;
 import org.bitrepository.bitrepositoryelements.ChecksumType;
 import org.bitrepository.bitrepositoryelements.FilePart;
 import org.bitrepository.client.eventhandler.EventHandler;
+import org.bitrepository.client.eventhandler.OperationEvent;
 import org.bitrepository.modify.putfile.PutFileClient;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addStep;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /**
  * Test that collecting integrity information has the desired effect.
@@ -60,6 +54,9 @@ public class IntegrityInformationCollectorTest {
     public final static String collectionID = "dummy-collection";
     public final static String fileId = "FILE_ID";
 
+    private final List<OperationEvent> receivedEvents = new ArrayList<>();
+    private final EventHandler eventHandler = receivedEvents::add;
+
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     @Tag("integritytest")
@@ -67,18 +64,19 @@ public class IntegrityInformationCollectorTest {
         addDescription("Tests that the collector calls the GetFileClient");
         addStep("Define variables", "No errors");
         String pillarID = "TEST-PILLAR";
-        ContributorQuery[] contributorQueries = ContributorQueryUtils.createFullContributorQuery(List.of(pillarID));
+        List<ContributorQuery> contributorQueries = ContributorQueryUtils.createFullContributorQuery(List.of(pillarID));
         String auditTrailInformation = "audit trail for this test";
 
         addStep("Setup a GetFileIDsClient for test purpose.", "Should be OK.");
-        GetFileIDsClient getFileIDsClient = mock(GetFileIDsClient.class);
+        RecordingGetFileIDsClient getFileIDsClient = new RecordingGetFileIDsClient();
         IntegrityInformationCollector collector =
                 new DelegatingIntegrityInformationCollector(getFileIDsClient, null, null, null);
-        EventHandler eventHandler = mock(EventHandler.class);
 
         addStep("Call the getFileIDs on the collector.", "Should go directly to the GetFileIDsClient");
         collector.getFileIDs(collectionID, List.of(pillarID), auditTrailInformation, contributorQueries, eventHandler);
-        verify(getFileIDsClient).getFileIDs(eq(collectionID), any(), any(), any(), any(EventHandler.class));
+        Assertions.assertEquals(
+                List.of(new RecordingGetFileIDsClient.Call(collectionID, contributorQueries, null, null, eventHandler)),
+                getFileIDsClient.calls);
 
         addStep("Call the getFileIDs on the collector four times more.",
                 "The GetFileIDsClient should have been called 5 times.");
@@ -86,10 +84,9 @@ public class IntegrityInformationCollectorTest {
         collector.getFileIDs(collectionID, List.of(pillarID), auditTrailInformation, contributorQueries, null);
         collector.getFileIDs(collectionID, List.of(pillarID), auditTrailInformation, contributorQueries, null);
         collector.getFileIDs(collectionID, List.of(pillarID), auditTrailInformation, contributorQueries, null);
-        verify(getFileIDsClient, times(5)).getFileIDs(eq(collectionID), any(), any(), any(), any());
+        Assertions.assertEquals(5, getFileIDsClient.calls.size());
 
-        verifyNoMoreInteractions(getFileIDsClient);
-        verifyNoMoreInteractions(eventHandler);
+        Assertions.assertEquals(List.of(), receivedEvents);
     }
 
     @Test
@@ -99,24 +96,23 @@ public class IntegrityInformationCollectorTest {
         addDescription("Tests that the collector calls the GetChecksumsClient");
         addStep("Define variables", "No errors");
         String pillarID = "TEST-PILLAR";
-        ContributorQuery[] contributorQueries = ContributorQueryUtils.createFullContributorQuery(
+        List<ContributorQuery> contributorQueries = ContributorQueryUtils.createFullContributorQuery(
                 List.of(pillarID));
         ChecksumSpecTYPE csType = new ChecksumSpecTYPE();
         csType.setChecksumType(ChecksumType.MD5);
         String auditTrailInformation = "audit trail for this test";
 
         addStep("Setup a GetChecksumsClient for test purpose.", "Should be OK.");
-        GetChecksumsClient getChecksumsClient = mock(GetChecksumsClient.class);
+        RecordingGetChecksumsClient getChecksumsClient = new RecordingGetChecksumsClient();
         IntegrityInformationCollector collector = new DelegatingIntegrityInformationCollector(
                 null, getChecksumsClient, null, null);
-        EventHandler eventHandler = mock(EventHandler.class);
 
         addStep("Call the getChecksumsClient on the collector.",
                 "Should go directly to the GetChecksumsClient");
         collector.getChecksums(collectionID, List.of(pillarID), csType, null, auditTrailInformation,
                 contributorQueries, eventHandler);
-        verify(getChecksumsClient).getChecksums(eq(collectionID), any(), any(), any(ChecksumSpecTYPE.class), any(),
-                any(EventHandler.class), anyString());
+        Assertions.assertEquals(List.of(new RecordingGetChecksumsClient.Call(collectionID, contributorQueries, null,
+                csType, null, eventHandler, auditTrailInformation)), getChecksumsClient.calls);
 
         addStep("Call the getChecksumsClient on the collector four times more.",
                 "The GetChecksumsClient should have been called 5 times.");
@@ -128,12 +124,9 @@ public class IntegrityInformationCollectorTest {
                 contributorQueries, null);
         collector.getChecksums(collectionID, List.of(pillarID), csType, null, auditTrailInformation,
                 contributorQueries, null);
-        verify(getChecksumsClient, times(5)).getChecksums(eq(collectionID), any(), any(),
-                any(ChecksumSpecTYPE.class), any(), any(), anyString());
+        Assertions.assertEquals(5, getChecksumsClient.calls.size());
 
-        verifyNoMoreInteractions(getChecksumsClient);
-        verifyNoMoreInteractions(eventHandler);
-
+        Assertions.assertEquals(List.of(), receivedEvents);
     }
 
     @Test
@@ -146,15 +139,15 @@ public class IntegrityInformationCollectorTest {
         URL uploadUrl = new URI("http://localhost:80/dav/test.txt").toURL();
 
         addStep("Setup a GetFileClient for test purpose.", "Should be OK.");
-        GetFileClient getFileClient = mock(GetFileClient.class);
+        RecordingGetFileClient getFileClient = new RecordingGetFileClient();
         IntegrityInformationCollector collector = new DelegatingIntegrityInformationCollector(
                 null, null, getFileClient, null);
-        EventHandler eventHandler = mock(EventHandler.class);
 
         addStep("Call the GetFileClient on the collector.", "Should go directly to the GetFileClient");
         collector.getFile(collectionID, fileId, uploadUrl, eventHandler, auditTrailInformation);
-        verify(getFileClient).getFileFromFastestPillar(eq(collectionID), eq(fileId), any(), eq(uploadUrl),
-                any(EventHandler.class), eq(auditTrailInformation));
+        RecordingGetFileClient.Call expectedCall = new RecordingGetFileClient.Call(collectionID, fileId, null,
+                uploadUrl, eventHandler, auditTrailInformation);
+        Assertions.assertEquals(List.of(expectedCall), getFileClient.calls);
 
         addStep("Call the GetFileClient on the collector four times more.",
                 "The GetFileClient should have been called 5 times.");
@@ -162,10 +155,9 @@ public class IntegrityInformationCollectorTest {
         collector.getFile(collectionID, fileId, uploadUrl, eventHandler, auditTrailInformation);
         collector.getFile(collectionID, fileId, uploadUrl, eventHandler, auditTrailInformation);
         collector.getFile(collectionID, fileId, uploadUrl, eventHandler, auditTrailInformation);
-        verify(getFileClient, times(5)).getFileFromFastestPillar(eq(collectionID), eq(fileId),
-                any(), eq(uploadUrl), any(EventHandler.class), eq(auditTrailInformation));
-        verifyNoMoreInteractions(getFileClient);
-        verifyNoMoreInteractions(eventHandler);
+        Assertions.assertEquals(List.of(expectedCall, expectedCall, expectedCall, expectedCall, expectedCall),
+                getFileClient.calls);
+        Assertions.assertEquals(List.of(), receivedEvents);
     }
 
     @Test
@@ -179,15 +171,15 @@ public class IntegrityInformationCollectorTest {
         ChecksumDataForFileTYPE csForValidation = new ChecksumDataForFileTYPE();
 
         addStep("Setup a PutFileClient for test purpose.", "Should be OK.");
-        PutFileClient putFileClient = mock(PutFileClient.class);
+        RecordingPutFileClient putFileClient = new RecordingPutFileClient();
         IntegrityInformationCollector collector = new DelegatingIntegrityInformationCollector(
                 null, null, null, putFileClient);
-        EventHandler eventHandler = mock(EventHandler.class);
 
         addStep("Call the PutFileClient on the collector.", "Should go directly to the PutFileClient");
         collector.putFile(collectionID, fileId, uploadUrl, csForValidation, eventHandler, auditTrailInformation);
-        verify(putFileClient).putFile(eq(collectionID), eq(uploadUrl), eq(fileId), anyLong(), any(ChecksumDataForFileTYPE.class),
-                any(), any(EventHandler.class), eq(auditTrailInformation));
+        RecordingPutFileClient.Call expectedCall = new RecordingPutFileClient.Call(collectionID, uploadUrl, fileId,
+                csForValidation, null, eventHandler, auditTrailInformation);
+        Assertions.assertEquals(List.of(expectedCall), putFileClient.calls);
 
         addStep("Call the PutFileClient on the collector four times more.",
                 "The PutFileClient should have been called 5 times.");
@@ -195,11 +187,9 @@ public class IntegrityInformationCollectorTest {
         collector.putFile(collectionID, fileId, uploadUrl, csForValidation, eventHandler, auditTrailInformation);
         collector.putFile(collectionID, fileId, uploadUrl, csForValidation, eventHandler, auditTrailInformation);
         collector.putFile(collectionID, fileId, uploadUrl, csForValidation, eventHandler, auditTrailInformation);
-        verify(putFileClient, times(5)).putFile(eq(collectionID), eq(uploadUrl), eq(fileId),
-                anyLong(), any(ChecksumDataForFileTYPE.class),
-                any(), any(EventHandler.class), eq(auditTrailInformation));
-        verifyNoMoreInteractions(putFileClient);
-        verifyNoMoreInteractions(eventHandler);
+        Assertions.assertEquals(List.of(expectedCall, expectedCall, expectedCall, expectedCall, expectedCall),
+                putFileClient.calls);
+        Assertions.assertEquals(List.of(), receivedEvents);
     }
 
     @Test
@@ -209,16 +199,15 @@ public class IntegrityInformationCollectorTest {
         addDescription("Test that the IntegrityInformationCollector works as a fault-barrier.");
         addStep("Setup variables for the test", "Should be OK");
         String pillarID = "TEST-PILLAR";
-        ContributorQuery[] contributorQueries = ContributorQueryUtils.createFullContributorQuery(
+        List<ContributorQuery> contributorQueries = ContributorQueryUtils.createFullContributorQuery(
                 List.of(pillarID));
         ChecksumSpecTYPE csType = new ChecksumSpecTYPE();
         csType.setChecksumType(ChecksumType.MD5);
         String auditTrailInformation = "audit trail for this test";
 
         addStep("Setup a failing GetChecksumClient for test purpose.", "Should be OK.");
-        GetChecksumsClient getChecksumsClient = mock(GetChecksumsClient.class);
-        doThrow(new RuntimeException()).when(getChecksumsClient).getChecksums(anyString(), any(), anyString(),
-                any(ChecksumSpecTYPE.class), any(URL.class), any(EventHandler.class), anyString());
+        RecordingGetChecksumsClient getChecksumsClient = new RecordingGetChecksumsClient();
+        getChecksumsClient.failure = new RuntimeException("GetChecksumsClient failure");
 
         IntegrityInformationCollector collector =
                 new DelegatingIntegrityInformationCollector(null, getChecksumsClient, null, null);
@@ -227,6 +216,7 @@ public class IntegrityInformationCollectorTest {
                 "Should not throw an unexpected exception");
         collector.getChecksums(collectionID, List.of(pillarID), csType, null, auditTrailInformation,
                 contributorQueries, null);
+        Assertions.assertEquals(1, getChecksumsClient.calls.size(), "The failing client should have been called");
     }
 
     @Test
@@ -236,20 +226,20 @@ public class IntegrityInformationCollectorTest {
         addDescription("Test that the IntegrityInformationCollector works as a fault-barrier.");
         addStep("Setup variables for the test", "Should be OK");
         String pillarID = "TEST-PILLAR";
-        ContributorQuery[] contributorQueries = ContributorQueryUtils.createFullContributorQuery(
+        List<ContributorQuery> contributorQueries = ContributorQueryUtils.createFullContributorQuery(
                 List.of(pillarID));
         String auditTrailInformation = "audit trail for this test";
 
         addStep("Setup a DyingGetFileIDsClient for test purpose.", "Should be OK.");
-        GetFileIDsClient getFileIDsClient = mock(GetFileIDsClient.class);
-        doThrow(new RuntimeException()).when(getFileIDsClient).getFileIDs(anyString(), any(), anyString(),
-                any(URL.class), any(EventHandler.class));
+        RecordingGetFileIDsClient getFileIDsClient = new RecordingGetFileIDsClient();
+        getFileIDsClient.failure = new RuntimeException("GetFileIDsClient failure");
         IntegrityInformationCollector collector = new DelegatingIntegrityInformationCollector(getFileIDsClient,
                 null, null, null);
 
         addStep("Verify that the collector does not fail, just because the GetChecksumClient does so",
                 "Should not throw an unexpected exception");
         collector.getFileIDs(collectionID, List.of(pillarID), auditTrailInformation, contributorQueries, null);
+        Assertions.assertEquals(1, getFileIDsClient.calls.size(), "The failing client should have been called");
     }
 
     @Test
@@ -263,16 +253,15 @@ public class IntegrityInformationCollectorTest {
 
         addStep("Setup a GetFileClient for test purpose, and ensure that it throws an error when called.",
                 "Should be OK.");
-        GetFileClient getFileClient = mock(GetFileClient.class);
+        RecordingGetFileClient getFileClient = new RecordingGetFileClient();
+        getFileClient.failure = new RuntimeException("GetFileClient failure");
         IntegrityInformationCollector collector = new DelegatingIntegrityInformationCollector(
                 null, null, getFileClient, null);
-        EventHandler eventHandler = mock(EventHandler.class);
-        doThrow(new RuntimeException()).when(getFileClient).getFileFromFastestPillar(anyString(), anyString(), any(FilePart.class),
-                any(URL.class), any(EventHandler.class), anyString());
 
         addStep("Verify that the collector does not fail, just because the GetFileClient does so",
                 "Should not throw an unexpected exception");
         collector.getFile(collectionID, fileId, uploadUrl, eventHandler, auditTrailInformation);
+        Assertions.assertEquals(1, getFileClient.calls.size(), "The failing client should have been called");
     }
 
     @Test
@@ -287,16 +276,113 @@ public class IntegrityInformationCollectorTest {
 
         addStep("Setup a PutFileClient for test purpose, and ensure that it throws an error when called.",
                 "Should be OK.");
-        PutFileClient putFileClient = mock(PutFileClient.class);
+        RecordingPutFileClient putFileClient = new RecordingPutFileClient();
+        putFileClient.failure = new RuntimeException("PutFileClient failure");
         IntegrityInformationCollector collector = new DelegatingIntegrityInformationCollector(
                 null, null, null, putFileClient);
-        EventHandler eventHandler = mock(EventHandler.class);
-        doThrow(new RuntimeException()).when(putFileClient).putFile(anyString(), any(URL.class), anyString(),
-                anyLong(), any(ChecksumDataForFileTYPE.class),
-                any(ChecksumSpecTYPE.class), any(EventHandler.class), anyString());
 
         addStep("Verify that the collector does not fail, just because the PutFileClient does so",
                 "Should not throw an unexpected exception");
         collector.putFile(collectionID, fileId, uploadUrl, csForValidation, eventHandler, auditTrailInformation);
+        Assertions.assertEquals(1, putFileClient.calls.size(), "The failing client should have been called");
+    }
+
+    /**
+     * Records each call, then throws {@link #failure} if the test has set one.
+     */
+    private static final class RecordingGetFileIDsClient implements GetFileIDsClient {
+        record Call(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
+                    URL addressForResult, EventHandler eventHandler) {
+        }
+
+        final List<Call> calls = new ArrayList<>();
+        RuntimeException failure;
+
+        @Override
+        public void getFileIDs(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
+                               URL addressForResult, EventHandler eventHandler) {
+            calls.add(new Call(collectionID, contributorQueries, fileID, addressForResult, eventHandler));
+            if (failure != null) {
+                throw failure;
+            }
+        }
+    }
+
+    /**
+     * Records each call, then throws {@link #failure} if the test has set one.
+     */
+    private static final class RecordingGetChecksumsClient implements GetChecksumsClient {
+        record Call(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
+                    ChecksumSpecTYPE checksumSpec, URL addressForResult, EventHandler eventHandler,
+                    String auditTrailInformation) {
+        }
+
+        final List<Call> calls = new ArrayList<>();
+        RuntimeException failure;
+
+        @Override
+        public void getChecksums(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
+                                 ChecksumSpecTYPE checksumSpec, URL addressForResult, EventHandler eventHandler,
+                                 String auditTrailInformation) {
+            calls.add(new Call(collectionID, contributorQueries, fileID, checksumSpec, addressForResult, eventHandler,
+                    auditTrailInformation));
+            if (failure != null) {
+                throw failure;
+            }
+        }
+    }
+
+    /**
+     * Records each call to getFileFromFastestPillar, then throws {@link #failure} if the test has set one.
+     */
+    private static final class RecordingGetFileClient implements GetFileClient {
+        record Call(String collectionID, String fileID, FilePart filePart, URL uploadUrl, EventHandler eventHandler,
+                    String auditTrailInformation) {
+        }
+
+        final List<Call> calls = new ArrayList<>();
+        RuntimeException failure;
+
+        @Override
+        public void getFileFromFastestPillar(String collectionID, String fileID, FilePart filePart, URL uploadUrl,
+                                             EventHandler eventHandler, String auditTrailInformation) {
+            calls.add(new Call(collectionID, fileID, filePart, uploadUrl, eventHandler, auditTrailInformation));
+            if (failure != null) {
+                throw failure;
+            }
+        }
+
+        @Override
+        public void getFileFromSpecificPillar(String collectionID, String fileID, FilePart filePart, URL uploadUrl,
+                                              String pillarID, EventHandler eventHandler,
+                                              String auditTrailInformation) {
+            throw new UnsupportedOperationException("The collector only gets files from the fastest pillar");
+        }
+    }
+
+    /**
+     * Records each call, then throws {@link #failure} if the test has set one. The file size is not recorded, as the
+     * collector does not know it.
+     */
+    private static final class RecordingPutFileClient implements PutFileClient {
+        record Call(String collectionID, URL url, String fileID, ChecksumDataForFileTYPE checksumForValidation,
+                    ChecksumSpecTYPE checksumRequestForValidation, EventHandler eventHandler,
+                    String auditTrailInformation) {
+        }
+
+        final List<Call> calls = new ArrayList<>();
+        RuntimeException failure;
+
+        @Override
+        public void putFile(String collectionID, URL url, String fileID, long sizeOfFile,
+                            ChecksumDataForFileTYPE checksumForValidationAtPillar,
+                            ChecksumSpecTYPE checksumRequestsForValidation, EventHandler eventHandler,
+                            String auditTrailInformation) {
+            calls.add(new Call(collectionID, url, fileID, checksumForValidationAtPillar,
+                    checksumRequestsForValidation, eventHandler, auditTrailInformation));
+            if (failure != null) {
+                throw failure;
+            }
+        }
     }
 }

@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Access
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -58,6 +58,7 @@ import org.bitrepository.client.DefaultClientIT;
 import org.bitrepository.client.TestEventHandler;
 import org.bitrepository.client.eventhandler.OperationEvent;
 import org.bitrepository.common.utils.CalendarUtils;
+import org.bitrepository.common.utils.SettingsUtils;
 import org.bitrepository.protocol.bus.MessageReceiver;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,6 +71,7 @@ import java.net.URL;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedList;
+import java.util.List;
 
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addFixture;
@@ -116,8 +118,8 @@ class GetChecksumsClientComponentIT extends DefaultClientIT {
                         "and a IDENTIFY_REQUEST_SENT event should be generated.");
         Collection<String> pillar1AsCollection = new LinkedList<>();
         pillar1AsCollection.add(PILLAR1_ID);
-        getChecksumsClient.getChecksums(collectionID, new ContributorQuery[]{new ContributorQuery(PILLAR1_ID, (Instant) null,
-                        (Instant) null,null)},
+        getChecksumsClient.getChecksums(collectionID, List.of(new ContributorQuery(PILLAR1_ID, (Instant) null,
+                        (Instant) null,null)),
                 DEFAULT_FILE_ID, DEFAULT_CHECKSUM_SPECS, null, testEventHandler,
                 "TEST-AUDIT");
 
@@ -325,7 +327,7 @@ class GetChecksumsClientComponentIT extends DefaultClientIT {
         Instant timestamp1 = timestamp3.minusMillis(1000);
         ContributorQuery query1 = new ContributorQuery(PILLAR1_ID, timestamp1, timestamp2, 1);
         ContributorQuery query2 = new ContributorQuery(PILLAR2_ID, timestamp2, timestamp3, 2);
-        getChecksumsClient.getChecksums(collectionID, new ContributorQuery[]{query1, query2}, null, null, null,
+        getChecksumsClient.getChecksums(collectionID, List.of(query1, query2), null, null, null,
                 testEventHandler, null);
 
         IdentifyPillarsForGetChecksumsRequest receivedIdentifyRequestMessage = collectionReceiver.waitForMessage(
@@ -360,6 +362,58 @@ class GetChecksumsClientComponentIT extends DefaultClientIT {
         Assertions.assertEquals(BigInteger.valueOf(query2.getMaxNumberOfResults()),
                 receivedGetChecksumsRequest2.getMaxNumberOfResults(),
                 "Unexpected MaxNumberOfResults in GetChecksumsRequest to pillar2.");
+    }
+
+    @Test
+    @Tag(TestGroups.REGRESSIONTEST)
+    void nullContributorQueriesRequestsAllPillarsWithoutLimits() throws Exception {
+        addDescription("Tests that null contributor queries makes the GetChecksums client request all checksums " +
+                "from every pillar in the collection.");
+        Assertions.assertEquals(List.of(PILLAR1_ID, PILLAR2_ID), SettingsUtils.getPillarIDsForCollection(collectionID),
+                "Test precondition: the collection should contain exactly pillar1 and pillar2.");
+
+        GetChecksumsClient getChecksumsClient = createGetChecksumsClient();
+        addStep("Request checksums with null contributor queries.",
+                "A IdentifyPillarsForGetChecksumsRequest should be sent.");
+        getChecksumsClient.getChecksums(collectionID, null, null, null, null, testEventHandler, null);
+
+        IdentifyPillarsForGetChecksumsRequest receivedIdentifyRequestMessage = collectionReceiver.waitForMessage(
+                IdentifyPillarsForGetChecksumsRequest.class);
+
+        addStep("Send a IdentifyPillarsForGetChecksumsResponse from both pillars.",
+                "A GetChecksumsRequest without MinTimestamp, MaxTimestamp and MaxNumberOfResults should be sent to " +
+                        "both pillars.");
+        messageBus.sendMessage(messageFactory.createIdentifyPillarsForGetChecksumsResponse(
+                receivedIdentifyRequestMessage, PILLAR1_ID, pillar1DestinationId));
+        messageBus.sendMessage(messageFactory.createIdentifyPillarsForGetChecksumsResponse(
+                receivedIdentifyRequestMessage, PILLAR2_ID, pillar2DestinationId));
+
+        assertUnlimitedRequest(pillar1Receiver.waitForMessage(GetChecksumsRequest.class), PILLAR1_ID);
+        assertUnlimitedRequest(pillar2Receiver.waitForMessage(GetChecksumsRequest.class), PILLAR2_ID);
+    }
+
+    private static void assertUnlimitedRequest(GetChecksumsRequest request, String pillarID) {
+        Assertions.assertEquals(pillarID, request.getPillarID(), "Unexpected PillarID in GetChecksumsRequest.");
+        Assertions.assertNull(request.getMinTimestamp(), "Unexpected MinTimestamp in request to " + pillarID);
+        Assertions.assertNull(request.getMaxTimestamp(), "Unexpected MaxTimestamp in request to " + pillarID);
+        Assertions.assertNull(request.getMaxNumberOfResults(),
+                "Unexpected MaxNumberOfResults in request to " + pillarID);
+    }
+
+    @Test
+    @Tag(TestGroups.REGRESSIONTEST)
+    void emptyContributorQueriesFailTheOperation() throws Exception {
+        addDescription("Tests that empty contributor queries, which name no pillar to get checksums from, make the "
+                + "GetChecksums client report a failed operation instead of throwing.");
+        GetChecksumsClient getChecksumsClient = createGetChecksumsClient();
+
+        addStep("Request checksums with empty contributor queries.",
+                "A FAILED event should be generated without any identify request being sent.");
+        getChecksumsClient.getChecksums(collectionID, List.of(), null, null, null, testEventHandler, null);
+
+        Assertions.assertEquals(OperationEvent.OperationEventType.FAILED,
+                testEventHandler.waitForEvent().getEventType());
+        collectionReceiver.checkNoMessageIsReceived(IdentifyPillarsForGetChecksumsRequest.class);
     }
 
     @Test

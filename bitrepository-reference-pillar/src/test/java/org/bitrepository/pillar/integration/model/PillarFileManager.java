@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Integrity Service
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -101,7 +101,7 @@ public class PillarFileManager {
 
         try {
             List<ContributorEvent> result = clientProvider.getGetFileIDsClient().
-                    getGetFileIDs(collectionID, new ContributorQuery[]{query}, null, null, null);
+                    getGetFileIDs(collectionID, List.of(query), null, null, null);
             FileIDsCompletePillarEvent pillarResult = (FileIDsCompletePillarEvent) result.get(0);
             return pillarResult.getFileIDs().getFileIDsData().getFileIDsDataItems().getFileIDsDataItem();
         } catch (Exception e) {
@@ -122,7 +122,7 @@ public class PillarFileManager {
 
         try {
             List<ContributorEvent> result = clientProvider.getGetChecksumsClient().getChecksums(collectionID,
-                    new ContributorQuery[]{query}, fileID, checksumSpec, null, null, null);
+                    List.of(query), fileID, checksumSpec, null, null, null);
             ChecksumsCompletePillarEvent pillarResult = (ChecksumsCompletePillarEvent) result.get(0);
             return pillarResult.getChecksums().getChecksumDataItems();
         } catch (Exception e) {

@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -48,6 +48,7 @@ import org.bitrepository.client.DefaultClientIT;
 import org.bitrepository.client.TestEventHandler;
 import org.bitrepository.client.eventhandler.OperationEvent;
 import org.bitrepository.common.utils.CalendarUtils;
+import org.bitrepository.common.utils.SettingsUtils;
 import org.bitrepository.protocol.bus.MessageReceiver;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,6 +60,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import java.math.BigInteger;
 import java.net.URL;
 import java.time.Instant;
+import java.util.List;
 
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addFixture;
@@ -332,7 +334,7 @@ class GetFileIDsClientComponentIT extends DefaultClientIT {
         Instant timestamp1 = timestamp3.minusMillis(1000);
         ContributorQuery query1 = new ContributorQuery(PILLAR1_ID, timestamp1, timestamp2, 1);
         ContributorQuery query2 = new ContributorQuery(PILLAR2_ID, timestamp2, timestamp3, 2);
-        client.getFileIDs(collectionID, new ContributorQuery[]{query1, query2}, null, null, testEventHandler);
+        client.getFileIDs(collectionID, List.of(query1, query2), null, null, testEventHandler);
 
         IdentifyPillarsForGetFileIDsRequest receivedIdentifyRequestMessage = collectionReceiver.waitForMessage(
                 IdentifyPillarsForGetFileIDsRequest.class);
@@ -361,6 +363,58 @@ class GetFileIDsClientComponentIT extends DefaultClientIT {
                 "Unexpected MaxTimestamp in GetFileIDsRequest to pillar2.");
         Assertions.assertEquals(BigInteger.valueOf(query2.getMaxNumberOfResults()), receivedGetFileIDsRequest2.getMaxNumberOfResults(),
                 "Unexpected MaxNumberOfResults in GetFileIDsRequest to pillar2.");
+    }
+
+    @Test
+    @Tag(TestGroups.REGRESSIONTEST)
+    void nullContributorQueriesRequestsAllPillarsWithoutLimits() {
+        addDescription("Tests that null contributor queries makes the GetFileIDs client request all fileIDs from " +
+                "every pillar in the collection.");
+        Assertions.assertEquals(List.of(PILLAR1_ID, PILLAR2_ID), SettingsUtils.getPillarIDsForCollection(collectionID),
+                "Test precondition: the collection should contain exactly pillar1 and pillar2.");
+
+        GetFileIDsClient client = createGetFileIDsClient();
+        addStep("Request fileIDs with null contributor queries.",
+                "A IdentifyPillarsForGetFileIDsRequest should be sent.");
+        client.getFileIDs(collectionID, null, null, null, testEventHandler);
+
+        IdentifyPillarsForGetFileIDsRequest receivedIdentifyRequestMessage = collectionReceiver.waitForMessage(
+                IdentifyPillarsForGetFileIDsRequest.class);
+
+        addStep("Send a IdentifyPillarsForGetFileIDsResponse from both pillars.",
+                "A GetFileIDsRequest without MinTimestamp, MaxTimestamp and MaxNumberOfResults should be sent to " +
+                        "both pillars.");
+        messageBus.sendMessage(messageFactory.createIdentifyPillarsForGetFileIDsResponse(
+                receivedIdentifyRequestMessage, PILLAR1_ID, pillar1DestinationId));
+        messageBus.sendMessage(messageFactory.createIdentifyPillarsForGetFileIDsResponse(
+                receivedIdentifyRequestMessage, PILLAR2_ID, pillar2DestinationId));
+
+        assertUnlimitedRequest(pillar1Receiver.waitForMessage(GetFileIDsRequest.class), PILLAR1_ID);
+        assertUnlimitedRequest(pillar2Receiver.waitForMessage(GetFileIDsRequest.class), PILLAR2_ID);
+    }
+
+    private static void assertUnlimitedRequest(GetFileIDsRequest request, String pillarID) {
+        Assertions.assertEquals(pillarID, request.getPillarID(), "Unexpected PillarID in GetFileIDsRequest.");
+        Assertions.assertNull(request.getMinTimestamp(), "Unexpected MinTimestamp in request to " + pillarID);
+        Assertions.assertNull(request.getMaxTimestamp(), "Unexpected MaxTimestamp in request to " + pillarID);
+        Assertions.assertNull(request.getMaxNumberOfResults(),
+                "Unexpected MaxNumberOfResults in request to " + pillarID);
+    }
+
+    @Test
+    @Tag(TestGroups.REGRESSIONTEST)
+    void emptyContributorQueriesFailTheOperation() throws Exception {
+        addDescription("Tests that empty contributor queries, which name no pillar to get fileIDs from, make the "
+                + "GetFileIDs client report a failed operation instead of throwing.");
+        GetFileIDsClient client = createGetFileIDsClient();
+
+        addStep("Request fileIDs with empty contributor queries.",
+                "A FAILED event should be generated without any identify request being sent.");
+        client.getFileIDs(collectionID, List.of(), null, null, testEventHandler);
+
+        Assertions.assertEquals(OperationEvent.OperationEventType.FAILED,
+                testEventHandler.waitForEvent().getEventType());
+        collectionReceiver.checkNoMessageIsReceived(IdentifyPillarsForGetFileIDsRequest.class);
     }
 
     @Test

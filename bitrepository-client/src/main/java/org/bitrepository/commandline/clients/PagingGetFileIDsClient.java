@@ -60,7 +60,7 @@ public class PagingGetFileIDsClient {
 
         while (!pillarsToGetFrom.isEmpty()) {
             GetFileIDsEventHandler eventHandler = new GetFileIDsEventHandler(model, timeout, outputHandler);
-            ContributorQuery[] queries = makeQuery(pillarsToGetFrom);
+            List<ContributorQuery> queries = makeQuery(pillarsToGetFrom);
             client.getFileIDs(collectionID, queries, fileID, null, eventHandler);
             OperationEvent event = eventHandler.getFinish();
             if (event.getEventType().equals(OperationEvent.OperationEventType.FAILED)) {
@@ -74,9 +74,9 @@ public class PagingGetFileIDsClient {
         return true;
     }
 
-    private ContributorQuery[] makeQuery(List<String> pillars) {
+    private List<ContributorQuery> makeQuery(List<String> pillars) {
         return pillars.stream()
                 .map(pillar -> new ContributorQuery(pillar, model.getLatestContributionInstant(pillar), null, pageSize))
-                .toArray(ContributorQuery[]::new);
+                .toList();
     }
 }

@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 - 2011 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as 
@@ -30,7 +30,7 @@ import org.bitrepository.bitrepositoryelements.ChecksumSpecTYPE;
 import org.bitrepository.client.eventhandler.EventHandler;
 
 import java.net.URL;
-import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -44,14 +44,14 @@ public class GetChecksumsClientTestWrapper implements GetChecksumsClient {
     }
 
     @Override
-    public void getChecksums(String collectionID, ContributorQuery[] contributorQueries, String fileID,
+    public void getChecksums(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
                              ChecksumSpecTYPE checksumSpec,
                              URL addressForResult, EventHandler eventHandler, String auditTrailInformation) {
         String stepName = "Calling getChecksums for: " + (fileID != null ? fileID : "all files");
 
         String details = String.format(Locale.ROOT, "Collection: %s\nContributor Queries: %s\nChecksum Spec: %s\n"
                         + "Address for Result: %s\nAudit Info: %s",
-                collectionID, contributorQueries == null ? "null" : Arrays.asList(contributorQueries),
+                collectionID, contributorQueries,
                 checksumSpec, addressForResult, auditTrailInformation);
 
         Allure.step(stepName, () -> {

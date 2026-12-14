@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Integrity Service
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -106,6 +106,10 @@ public class FileUpdater {
             init();
             log.debug("Initialized fileUpdater");
             try {
+                // An empty page has no newest file to record, and Instant.MIN does not fit in epoch millis.
+                if (dataItems.getFileIDsDataItem().isEmpty()) {
+                    return;
+                }
                 Instant maxDate = Instant.MIN;
                 for (FileIDsDataItem item : dataItems.getFileIDsDataItem()) {
                     updateFileInfo(item);

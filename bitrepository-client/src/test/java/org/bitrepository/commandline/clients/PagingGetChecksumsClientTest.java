@@ -31,35 +31,31 @@ import org.bitrepository.bitrepositoryelements.ChecksumType;
 import org.bitrepository.bitrepositoryelements.ResultingChecksums;
 import org.bitrepository.client.eventhandler.CompleteEvent;
 import org.bitrepository.client.eventhandler.EventHandler;
-import org.bitrepository.commandline.output.OutputHandler;
+import org.bitrepository.commandline.output.DefaultOutputHandler;
 import org.bitrepository.commandline.outputformatter.GetChecksumsOutputFormatter;
+import org.bitrepository.commandline.resultmodel.ChecksumResult;
 import org.bitrepository.common.utils.CalendarUtils;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.net.URL;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
+import java.util.Collection;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 class PagingGetChecksumsClientTest {
     private static final String COLLECTION_ID = "collection";
     private static final int PAGE_SIZE = 5;
 
-    private final GetChecksumsClient client = mock(GetChecksumsClient.class);
+    private final ScriptedGetChecksumsClient client = new ScriptedGetChecksumsClient();
     private final PagingGetChecksumsClient pagingClient = new PagingGetChecksumsClient(client, Duration.ofSeconds(1),
-            PAGE_SIZE, mock(GetChecksumsOutputFormatter.class), mock(OutputHandler.class));
+            PAGE_SIZE, new NoOutputFormatter(), new DefaultOutputHandler(getClass()));
     private final ChecksumSpecTYPE checksumSpec = new ChecksumSpecTYPE();
 
     @Test
@@ -67,32 +63,34 @@ class PagingGetChecksumsClientTest {
     void followUpQueriesOnlyCoverPillarsWithPartialResultsAndStartAfterTheirLatestChecksum() {
         checksumSpec.setChecksumType(ChecksumType.MD5);
         Instant latestChecksum = Instant.parse("2024-01-02T03:04:05Z");
-        List<ContributorQuery[]> requestedQueries = new ArrayList<>();
-        doAnswer(invocation -> {
-            requestedQueries.add(invocation.getArgument(1, ContributorQuery[].class));
-            EventHandler eventHandler = invocation.getArgument(5, EventHandler.class);
-            if (requestedQueries.size() == 1) {
+        client.responder = (call, eventHandler) -> {
+            if (call == 1) {
                 eventHandler.handleEvent(new ChecksumsCompletePillarEvent("pillar1", COLLECTION_ID,
                         checksums("file1", latestChecksum), checksumSpec, true));
                 eventHandler.handleEvent(new ChecksumsCompletePillarEvent("pillar2", COLLECTION_ID,
                         checksums("file1", Instant.EPOCH.plusSeconds(10)), checksumSpec, false));
             }
             eventHandler.handleEvent(new CompleteEvent(COLLECTION_ID, null));
-            return null;
-        }).when(client).getChecksums(eq(COLLECTION_ID), any(ContributorQuery[].class), eq("file1"), eq(checksumSpec),
-                isNull(), any(EventHandler.class), isNull());
+        };
 
         boolean result = pagingClient.getChecksums(COLLECTION_ID, "file1", List.of("pillar1", "pillar2"), checksumSpec);
 
         assertTrue(result);
-        assertEquals(2, requestedQueries.size());
+        assertEquals(2, client.calls.size());
+        for (ScriptedGetChecksumsClient.Call call : client.calls) {
+            assertEquals(COLLECTION_ID, call.collectionID());
+            assertEquals("file1", call.fileID());
+            assertEquals(checksumSpec, call.checksumSpec());
+            assertNull(call.addressForResult());
+            assertNull(call.auditTrailInformation());
+        }
         assertEquals(List.of(
                 new ContributorQuery("pillar1", Instant.EPOCH, null, PAGE_SIZE),
                 new ContributorQuery("pillar2", Instant.EPOCH, null, PAGE_SIZE)
-        ), sortedByPillar(requestedQueries.get(0)));
+        ), client.calls.get(0).contributorQueries());
         assertEquals(List.of(
                 new ContributorQuery("pillar1", latestChecksum, null, PAGE_SIZE)
-        ), sortedByPillar(requestedQueries.get(1)));
+        ), client.calls.get(1).contributorQueries());
     }
 
     @Test
@@ -100,11 +98,7 @@ class PagingGetChecksumsClientTest {
     void noPillarsMeansNoRequestsTest() {
         assertTrue(pagingClient.getChecksums(COLLECTION_ID, null, List.of(), checksumSpec));
 
-        verifyNoInteractions(client);
-    }
-
-    private static List<ContributorQuery> sortedByPillar(ContributorQuery[] queries) {
-        return Arrays.stream(queries).sorted(Comparator.comparing(ContributorQuery::getComponentID)).toList();
+        assertEquals(List.of(), client.calls);
     }
 
     private ResultingChecksums checksums(String fileID, Instant calculationTimestamp) {
@@ -115,5 +109,43 @@ class PagingGetChecksumsClientTest {
         ResultingChecksums result = new ResultingChecksums();
         result.getChecksumDataItems().add(item);
         return result;
+    }
+
+    /**
+     * Records each call and lets the test's responder send the operation events.
+     */
+    private static final class ScriptedGetChecksumsClient implements GetChecksumsClient {
+        @FunctionalInterface
+        interface Responder {
+            void respond(int callNumber, EventHandler eventHandler);
+        }
+
+        record Call(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
+                    ChecksumSpecTYPE checksumSpec, URL addressForResult, String auditTrailInformation) {
+        }
+
+        final List<Call> calls = new ArrayList<>();
+        Responder responder = (callNumber, eventHandler) -> {
+            throw new IllegalStateException("The test has not set a responder");
+        };
+
+        @Override
+        public void getChecksums(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
+                                 ChecksumSpecTYPE checksumSpec, URL addressForResult, EventHandler eventHandler,
+                                 String auditTrailInformation) {
+            calls.add(new Call(collectionID, contributorQueries, fileID, checksumSpec, addressForResult,
+                    auditTrailInformation));
+            responder.respond(calls.size(), eventHandler);
+        }
+    }
+
+    private static final class NoOutputFormatter implements GetChecksumsOutputFormatter {
+        @Override
+        public void formatHeader() {
+        }
+
+        @Override
+        public void formatResult(Collection<ChecksumResult> results) {
+        }
     }
 }

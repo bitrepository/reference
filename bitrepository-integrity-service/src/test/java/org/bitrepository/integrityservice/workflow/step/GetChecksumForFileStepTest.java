@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Integrity Service
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -31,27 +31,24 @@ import org.bitrepository.bitrepositoryelements.ResultingChecksums;
 import org.bitrepository.client.eventhandler.CompleteEvent;
 import org.bitrepository.client.eventhandler.ContributorEvent;
 import org.bitrepository.client.eventhandler.ContributorFailedEvent;
-import org.bitrepository.client.eventhandler.EventHandler;
 import org.bitrepository.client.eventhandler.OperationFailedEvent;
 import org.bitrepository.common.utils.Base16Utils;
 import org.bitrepository.common.utils.CalendarUtils;
 import org.bitrepository.common.utils.ChecksumUtils;
+import org.bitrepository.integrityservice.alerter.RecordingIntegrityAlerter;
+import org.bitrepository.integrityservice.collector.ScriptedIntegrityInformationCollector;
 import org.bitrepository.integrityservice.workflow.IntegrityContributors;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
-import org.mockito.stubbing.Answer;
 
 import javax.xml.datatype.DatatypeConfigurationException;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addStep;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 
 /**
  * Performs the validation of the integrity for the checksums.
@@ -66,6 +63,10 @@ public class GetChecksumForFileStepTest extends WorkflowstepTest {
 
     public static final String FILE_1 = "test-file-1";
     String TEST_COLLECTION = "test-collection";
+
+    private final ScriptedIntegrityInformationCollector collector = new ScriptedIntegrityInformationCollector();
+    private final RecordingIntegrityAlerter alerter = new RecordingIntegrityAlerter();
+    private IntegrityContributors integrityContributors;
 
     @BeforeEach
     public void setup() throws DatatypeConfigurationException {
@@ -89,15 +90,9 @@ public class GetChecksumForFileStepTest extends WorkflowstepTest {
         addDescription("Test step for retrieving the checksum of a single file, when no results are delivered.");
         ChecksumSpecTYPE checksumType = ChecksumUtils.getDefault(settings);
 
-        addStep("Setup mock answers", "");
-        Mockito.doAnswer((Answer<Void>) invocation -> {
-            EventHandler eventHandler = (EventHandler) invocation.getArguments()[6];
-            eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class),
-                anyString(), anyString(), any(),
-                any(EventHandler.class));
+        addStep("Setup the collector answers", "");
+        collector.checksumsResponder = (call, eventHandler) ->
+                eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
 
         GetChecksumForFileStep step =
                 new GetChecksumForFileStep(collector, alerter, checksumType, FILE_1, settings, TEST_COLLECTION,
@@ -107,11 +102,8 @@ public class GetChecksumForFileStepTest extends WorkflowstepTest {
         step.performStep();
 
         Assertions.assertTrue(step.getResults().isEmpty());
-        Mockito.verifyNoInteractions(alerter);
-        Mockito.verify(collector).getChecksums(anyString(), any(),
-                eq(checksumType), eq(FILE_1), anyString(),
-                any(), any(EventHandler.class));
-        Mockito.verifyNoMoreInteractions(collector);
+        Assertions.assertEquals(List.of(), alerter.alerts);
+        assertOneChecksumRequest(checksumType);
     }
 
     @Test
@@ -122,29 +114,15 @@ public class GetChecksumForFileStepTest extends WorkflowstepTest {
                 "Test step for retrieving the checksum of a single file, when all three pillars deliver results.");
         ChecksumSpecTYPE checksumType = ChecksumUtils.getDefault(settings);
 
-        addStep("Setup mock answers", "");
-        Mockito.doAnswer((Answer<Void>) invocation -> {
-            EventHandler eventHandler = (EventHandler) invocation.getArguments()[6];
-
-            ResultingChecksums res = createResultingChecksums((String) invocation.getArguments()[3]);
-            eventHandler.handleEvent(
-                    new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION, res,
-                            (ChecksumSpecTYPE) invocation.getArguments()[2],
-                            false));
-            eventHandler.handleEvent(
-                    new ChecksumsCompletePillarEvent(TEST_PILLAR_2, TEST_COLLECTION, res,
-                            (ChecksumSpecTYPE) invocation.getArguments()[2],
-                            false));
-            eventHandler.handleEvent(
-                    new ChecksumsCompletePillarEvent(TEST_PILLAR_3, TEST_COLLECTION, res,
-                            (ChecksumSpecTYPE) invocation.getArguments()[2],
-                            false));
+        addStep("Setup the collector answers", "");
+        collector.checksumsResponder = (call, eventHandler) -> {
+            ResultingChecksums res = createResultingChecksums(FILE_1);
+            for (String pillar : List.of(TEST_PILLAR_1, TEST_PILLAR_2, TEST_PILLAR_3)) {
+                eventHandler.handleEvent(
+                        new ChecksumsCompletePillarEvent(pillar, TEST_COLLECTION, res, checksumType, false));
+            }
             eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(),
-                any(ChecksumSpecTYPE.class), anyString(),
-                anyString(), any(), any(EventHandler.class));
+        };
 
         GetChecksumForFileStep step =
                 new GetChecksumForFileStep(collector, alerter, checksumType, FILE_1, settings, TEST_COLLECTION,
@@ -159,10 +137,8 @@ public class GetChecksumForFileStepTest extends WorkflowstepTest {
         Assertions.assertTrue(step.getResults().containsKey(TEST_PILLAR_2));
         Assertions.assertTrue(step.getResults().containsKey(TEST_PILLAR_3));
 
-        Mockito.verifyNoInteractions(alerter);
-        Mockito.verify(collector).getChecksums(anyString(), any(), eq(checksumType), eq(FILE_1), anyString(), any(),
-                any(EventHandler.class));
-        Mockito.verifyNoMoreInteractions(collector);
+        Assertions.assertEquals(List.of(), alerter.alerts);
+        assertOneChecksumRequest(checksumType);
     }
 
     @Test
@@ -172,15 +148,13 @@ public class GetChecksumForFileStepTest extends WorkflowstepTest {
         addDescription("Test step for retrieving the checksum of a single file, when one pillar fails.");
         ChecksumSpecTYPE checksumType = ChecksumUtils.getDefault(settings);
 
-        addStep("Setup mock answers", "");
-        Mockito.doAnswer((Answer<Void>) invocation -> {
-            EventHandler eventHandler = (EventHandler) invocation.getArguments()[6];
-
-            ResultingChecksums res = createResultingChecksums((String) invocation.getArguments()[3]);
+        addStep("Setup the collector answers", "");
+        collector.checksumsResponder = (call, eventHandler) -> {
+            ResultingChecksums res = createResultingChecksums(FILE_1);
             ContributorEvent e1 = new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION, res,
-                    (ChecksumSpecTYPE) invocation.getArguments()[2], false);
+                    checksumType, false);
             ContributorEvent e2 = new ChecksumsCompletePillarEvent(TEST_PILLAR_2, TEST_COLLECTION, res,
-                    (ChecksumSpecTYPE) invocation.getArguments()[2], false);
+                    checksumType, false);
             ContributorEvent e3 =
                     new ContributorFailedEvent(TEST_PILLAR_3, TEST_COLLECTION,
                             ResponseCode.REQUEST_NOT_UNDERSTOOD_FAILURE);
@@ -189,10 +163,7 @@ public class GetChecksumForFileStepTest extends WorkflowstepTest {
             eventHandler.handleEvent(e3);
             eventHandler.handleEvent(
                     new OperationFailedEvent(TEST_COLLECTION, "COMPONENT FAILED", Arrays.asList(e1, e2, e3)));
-            return null;
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), anyString(),
-                anyString(), any(), any(EventHandler.class));
+        };
 
         GetChecksumForFileStep step =
                 new GetChecksumForFileStep(collector, alerter, checksumType, FILE_1, settings, TEST_COLLECTION,
@@ -207,12 +178,18 @@ public class GetChecksumForFileStepTest extends WorkflowstepTest {
         Assertions.assertTrue(step.getResults().containsKey(TEST_PILLAR_2));
         Assertions.assertFalse(step.getResults().containsKey(TEST_PILLAR_3));
 
-        Mockito.verify(alerter).integrityFailed(anyString(), eq(TEST_COLLECTION));
-        Mockito.verifyNoMoreInteractions(alerter);
-        Mockito.verify(collector).getChecksums(anyString(), any(),
-                eq(checksumType), eq(FILE_1), anyString(),
-                any(), any(EventHandler.class));
-        Mockito.verifyNoMoreInteractions(collector);
+        Assertions.assertEquals(List.of(RecordingIntegrityAlerter.Kind.INTEGRITY_FAILED),
+                alerter.alerts.stream().map(RecordingIntegrityAlerter.Alert::kind).toList());
+        Assertions.assertEquals(TEST_COLLECTION, alerter.alerts.getFirst().collectionID());
+        assertOneChecksumRequest(checksumType);
+    }
+
+    private void assertOneChecksumRequest(ChecksumSpecTYPE checksumType) {
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        ScriptedIntegrityInformationCollector.ChecksumsCall call = collector.checksumsCalls.getFirst();
+        Assertions.assertEquals(TEST_COLLECTION, call.collectionID());
+        Assertions.assertEquals(checksumType, call.checksumType());
+        Assertions.assertEquals(FILE_1, call.fileID());
     }
 
     private ResultingChecksums createResultingChecksums(String fileId) {

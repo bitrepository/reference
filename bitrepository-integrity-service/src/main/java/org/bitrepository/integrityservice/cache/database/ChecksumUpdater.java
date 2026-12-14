@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Integrity Service
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -124,6 +124,10 @@ public class ChecksumUpdater {
             init();
             log.debug("Initialized checksumUpdater");
             try {
+                // An empty page has no newest checksum to record, and Instant.MIN does not fit in epoch millis.
+                if (data.isEmpty()) {
+                    return;
+                }
                 Instant maxDate = Instant.MIN;
                 for (ChecksumDataForChecksumSpecTYPE csData : data) {
                     updateChecksum(csData);

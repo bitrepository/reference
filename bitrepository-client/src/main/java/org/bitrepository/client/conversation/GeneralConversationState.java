@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as 
@@ -116,7 +116,7 @@ public abstract class GeneralConversationState implements ConversationState {
             if (processMessage(response)) {
                 responseStatus.responseReceived(response);
                 if (responseStatus.haveAllComponentsResponded(response)) {
-                    scheduledTimeout.cancel(true);
+                    cancelTimeout();
                     changeState();
                 }
             }
@@ -159,11 +159,18 @@ public abstract class GeneralConversationState implements ConversationState {
     }
 
     private void failConversation(Exception exception) {
-        scheduledTimeout.cancel(true);
+        cancelTimeout();
         ConversationContext context = getContext();
         context.getMonitor().operationFailed(exception.getMessage());
         context.setState(new FinishedState(context));
         log.error("Failing conversation '{}' with exception", context, exception);
+    }
+
+    private void cancelTimeout() {
+        // No timeout is scheduled when the state has no contributors to wait for or no positive timeout value.
+        if (scheduledTimeout != null) {
+            scheduledTimeout.cancel(true);
+        }
     }
 
     protected void initializeMessage(MessageRequest msg) {

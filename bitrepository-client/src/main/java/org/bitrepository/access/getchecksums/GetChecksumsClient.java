@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 - 2011 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -30,6 +30,7 @@ import org.bitrepository.client.BitRepositoryClient;
 import org.bitrepository.client.eventhandler.EventHandler;
 
 import java.net.URL;
+import java.util.List;
 
 /**
  * Used for retrieving checksums for files stored on the collection pillars.
@@ -50,7 +51,7 @@ public interface GetChecksumsClient extends BitRepositoryClient {
      *
      * @param collectionID          Identifies the collection to request checksums for.
      * @param contributorQueries    Defines which fileIDs to retrieve. If null all fileIDs from all contributors are
-     *                              returned.
+     *                              returned. An empty list names no contributors, so the operation fails.
      * @param fileID                The optional fileID to retrieve file information for. If <code>null</code> file information are
      *                              retrieved for all files.
      * @param checksumSpec          Specification of how the type of checksums. If no checksum spec is specified the default
@@ -61,7 +62,7 @@ public interface GetChecksumsClient extends BitRepositoryClient {
      *                              connection with the pillar communication.
      * @param auditTrailInformation AuditTrail information for the contributors
      */
-    void getChecksums(String collectionID, ContributorQuery[] contributorQueries, String fileID,
+    void getChecksums(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
                       ChecksumSpecTYPE checksumSpec, URL addressForResult, EventHandler eventHandler,
                       String auditTrailInformation);
 }
