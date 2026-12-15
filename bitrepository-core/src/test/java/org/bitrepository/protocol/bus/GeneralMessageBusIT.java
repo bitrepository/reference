@@ -133,6 +133,8 @@ abstract class GeneralMessageBusIT extends IntegrationTest {
                        "in the middle of a conversation, if the connection is lost. " +
                        "We should also be able to resume the conversation on the new " +
                        "message bus");
+        // TODO Failover is currently not implemented.
+        // See BITMAG-1313 (https://kb-dk.atlassian.net/jira/browse/BITMAG-1313).
     }
 
     @Test
