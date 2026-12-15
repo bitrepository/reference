@@ -52,7 +52,14 @@ public final class ArtemisConnectionFactoryProvider {
     public static ActiveMQConnectionFactory create(MessageBusConfiguration config) {
         String url = resolveUrl(config);
         log.info("Creating Artemis connection factory with URL: {}", url);
-        return new ActiveMQConnectionFactory(url);
+        try {
+            return new ActiveMQConnectionFactory(url);
+        } catch (RuntimeException rte) {
+            // This has been seen with a URL with schema "failover", which ActiveMQ Classic accepted.
+            // According to Claude Code schemas accepted by ActiveMQ Artemis are tcp, udp, jgroup and vm.
+            throw new RuntimeException("Failed to instantiate Artemis connection factory with URL \"" + url + "\".",
+                    rte);
+        }
     }
 
     /**

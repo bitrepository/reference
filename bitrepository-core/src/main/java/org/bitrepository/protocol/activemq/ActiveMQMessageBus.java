@@ -182,7 +182,10 @@ public class ActiveMQMessageBus implements MessageBus {
             startListeningForMessages();
         } catch (JMSException e) {
             closeQuietly(newConnection);
-            throw new CoordinationLayerException("Unable to initialise connection to message bus", e);
+            throw new CoordinationLayerException(
+                    "Unable to initialise connection to message bus \"" + configuration.getName() +
+                            "\" on " + configuration.getURL(),
+                    e);
         }
         log.debug("ActiveMQConnection initialized for '{}'", configuration);
 

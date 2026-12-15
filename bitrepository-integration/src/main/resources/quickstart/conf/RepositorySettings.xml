@@ -58,7 +58,7 @@
     <AlarmDestination>topic://quick-start.alarms</AlarmDestination>
     <MessageBusConfiguration>
       <Name>Local ActiveMQ</Name>
-      <URL>failover:(tcp://localhost:61616?keepAlive=true)</URL>
+      <URL>tcp://localhost:61616?keepAlive=true</URL>
     </MessageBusConfiguration>
   </ProtocolSettings>
   <ClientSettings>

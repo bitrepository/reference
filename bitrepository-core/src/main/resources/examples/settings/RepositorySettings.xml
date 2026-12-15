@@ -3,7 +3,7 @@
   #%L
   Bitrepository Core
   %%
-  Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+  Copyright (C) 2010 - 2016 The State and University Library, The Royal Library and The State Archives, Denmark
   %%
   This program is free software: you can redistribute it and/or modify
   it under the terms of the GNU Lesser General Public License as 
@@ -23,11 +23,11 @@
 
 <RepositorySettings xmlns="http://bitrepository.org/settings/RepositorySettings.xsd">
   <Name>Example Repository</Name>
-  <!-- The list of collection in this repository -->
+  <!-- The list of collections in this repository -->
   <Collections>
     <Collection><ID>TwoPillarCollection</ID>
-        <!--List of pillars that belongs in the collection. Clients will only expect answers from
-        pillars listed here.
+      <!-- List of pillars that belong in the collection.
+      Clients will only expect answers from pillars listed here.
       -->
       <PillarIDs>
         <PillarID>Pillar1</PillarID>
@@ -41,7 +41,7 @@
   <ProtocolSettings>
     <!-- 
       DefaultChecksumType is the checksum that should be used by default in the repository.
-      I.e. MD5 or SHA1 (others are supported on protocol level.)
+      E.g., MD5 or SHA1 (others are supported on protocol level.)
     -->
     <DefaultChecksumType>MD5</DefaultChecksumType>
     <!--
@@ -50,43 +50,44 @@
     -->
     <AllowedFileIDPattern>[a-zA-Z_\.\-0-9]{1,250}</AllowedFileIDPattern>
     <!--
-      RequireMessageAuthentication, defines whether all messages received by any component
-      in the system should authenticate the message by signature check against known certificates. 
-      Setting this to true, implies that all messages sent should be signed by sender. 
+      RequireMessageAuthentication: defines whether all messages received by any component
+      in the system should be authenticated by signature check against known certificates.
+      Setting this to true implies that all messages sent should be signed by sender.
     -->
     <RequireMessageAuthentication>true</RequireMessageAuthentication>
     <!-- 
-      RequireOperationAuthorization, defines whether operations should be authorized against 
+      RequireOperationAuthorization: defines whether operations should be authorized against
       permissions defined in RepositorySettings (in the bottom of this file).
     -->
     <RequireOperationAuthorization>true</RequireOperationAuthorization>
     <!--
-      RequireChecksumForDestructiveRequests, defines whether it is required to provide a checksum
+      RequireChecksumForDestructiveRequests: defines whether it is required to provide a checksum
       when running a destructive request (i.e. deleting or replacing a file).
     -->
     <RequireChecksumForDestructiveRequests>true</RequireChecksumForDestructiveRequests>
     <!--
-      RequireChecksumForNewFileRequests, defines whether it is required to provide a checksum
+      RequireChecksumForNewFileRequests: defines whether it is required to provide a checksum
       when ingesting a file in the bitrepository (i.e. when putting or replacing a file).
     -->
     <RequireChecksumForNewFileRequests>true</RequireChecksumForNewFileRequests>
     <!--
-      CollectionDestination, defines the destination topic for broardcast messages within the repository 
-      I.e. for identify* requests. 
+      CollectionDestination: defines the destination topic for broadcast messages within the repository,
+      e.g., for identify* requests.
     -->
     <CollectionDestination>topic://dummy-repository-id</CollectionDestination>
     <!-- 
-      AlarmDestination, defines the destination to where alarms are sent. This should be a topic,
+      AlarmDestination: defines the destination to where alarms are sent. This should be a topic
       so that multiple components interested in receiving alarms won't steal them from each other. 
     -->
     <AlarmDestination>topic://dummy-repository-id.alarms</AlarmDestination>
     <MessageBusConfiguration>
-    <!-- Identifier for the message bus configuration -->
-      <Name>my messagebus</Name>
+      <!-- Identifier for the message bus configuration -->
+      <Name>my message bus</Name>
       <!--
-        The URL for connecting to the messagebus (network). For encrypted communication with 
-        the messagebus, use ssl:// as protocol. For unencrypted, use tcp://
-        N.B. Do not mix encrypted and unencrypted messagebus connections!
+        The URL for connecting to the message bus (network). For encrypted communication with
+        the message bus, use ssl:// as protocol. For unencrypted, use tcp://
+        N.B. Do not mix encrypted and unencrypted message bus connections!
+        FIXME ActiveMQ Artemis does not support failover:
       -->
       <URL>failover:(ssl://enrcypted-messagebus:61601?keepAlive=true, tcp://unencrypted-messagebus:12345?keepAlive=true)</URL>
     </MessageBusConfiguration>
@@ -95,7 +96,7 @@
   <!-- General settings for the various clients -->
   <ClientSettings>
     <!-- 
-      IdentificationTimeoutDuration, the maximum time which clients should wait for identify* responses during
+      IdentificationTimeoutDuration: the maximum time that clients should wait for identify* responses during
       the identification phase of an operation. 
       A non-negative XML durations consisting of hours, minutes and/or seconds.
       The seconds may have up to 9 decimals of fraction.
@@ -103,8 +104,8 @@
     -->
     <IdentificationTimeoutDuration>PT10S</IdentificationTimeoutDuration>
     <!-- 
-      OperationTimeout, the maximum time which clients should wait for an operation to finish after 
-      an successful identification phase. 
+      OperationTimeout: the maximum time which clients should wait for an operation to finish after
+      a successful identification phase.
       A non-negative XML durations consisting of hours, minutes and/or seconds.
       The seconds may have up to 9 decimals of fraction.
       For example PT2H (2 hours), PT3M (3 minutes), PT1H22M22.5S (1 hour 22 minutes 22.5 seconds).
@@ -114,115 +115,115 @@
 
   <!-- 
     Specific settings for pillars. 
-    This section is currently empty
+    This section is currently empty.
   -->
   <PillarSettings></PillarSettings>
 
   <!--  
-    Specific settings for DeleteFile operations
-    This section is currently empty
+    Specific settings for DeleteFile operations.
+    This section is currently empty.
   -->
   <DeleteFileSettings></DeleteFileSettings>
 
   <!-- Specific settings for AuditTrails operations -->
   <GetAuditTrailSettings>
     <!-- 
-      List of components expected to deliver audit trail information, besides the pillars of each collection. 
+      List of components expected to deliver audit trail information besides the pillars of each collection.
     -->
     <NonPillarContributorIDs>integrity-service</NonPillarContributorIDs>
   </GetAuditTrailSettings>
 
   <!-- 
-    Specific settings for GetChecksums operations
-    This section is currently empty
+    Specific settings for GetChecksums operations.
+    This section is currently empty.
   -->
   <GetChecksumsSettings></GetChecksumsSettings>
 
   <!-- 
-    Specific settings for GetFile operations
-    This section is currently empty
+    Specific settings for GetFile operations.
+    This section is currently empty.
   -->
   <GetFileSettings></GetFileSettings>
 
   <!-- 
-    Specific settings for GetFileIDs operations
-    This section is currently empty
+    Specific settings for GetFileIDs operations.
+    This section is currently empty.
   -->
   <GetFileIDsSettings></GetFileIDsSettings>
 
   <!-- Specific settings for Status monitoring -->
   <GetStatusSettings>
-      <!-- 
-        List of components expected to deliver status information.
-        Besides the components explicitly listed here all pillars in the 
-        repository will be included in the list of expected status contributors. 
-      -->
-      <NonPillarContributorIDs>alarm-service</NonPillarContributorIDs>
-      <NonPillarContributorIDs>integrity-service</NonPillarContributorIDs>
-      <NonPillarContributorIDs>audittrail-service</NonPillarContributorIDs>
+    <!--
+      List of components expected to deliver status information.
+      Besides the components explicitly listed here all pillars in the
+      repository will be included in the list of expected status contributors.
+    -->
+    <NonPillarContributorIDs>alarm-service</NonPillarContributorIDs>
+    <NonPillarContributorIDs>integrity-service</NonPillarContributorIDs>
+    <NonPillarContributorIDs>audittrail-service</NonPillarContributorIDs>
   </GetStatusSettings>
 
   <!-- 
-    Specific settings for PutFile operations
-    This section is currently empty
+    Specific settings for PutFile operations.
+    This section is currently empty.
   -->
   <PutFileSettings></PutFileSettings>
 
   <!-- 
-    Specific settings for ReplaceFile operations
-    This section is currently empty
+    Specific settings for ReplaceFile operations.
+    This section is currently empty.
   -->
   <ReplaceFileSettings></ReplaceFileSettings>
 
   <!-- 
     Settings for defining the different permission in the collection. 
     Permissions are needed when one or more of the following is true:
-      - The messagebus is encrypted
-      - A file transfer protocol requires certificates (i.e. when using https)
-      - Messages needs signing (for MessageAuthentication or OperationAuthorization)
+      - The message bus is encrypted
+      - A file transfer protocol requires certificates (e.g., when using https)
+      - Messages need signing (for MessageAuthentication or OperationAuthorization)
     
     A permission contains:
-      - Description, a textual description to tell who, what and why. 
-      - Certificate, the Certificate and optionally who is allowed to use it
-      - InfrastructurePermission, a list of infrastructure related permissions
-      - OperationPermission, a list of permissions related to operations 
+      - Description: a textual description to tell who, what and why.
+      - Certificate: the Certificate and optionally who is allowed to use it.
+      - InfrastructurePermission: a list of infrastructure related permissions.
+      - OperationPermission: a list of permissions related to operations
         and where it pertains. The OperationPermission's list is optional.
 
     A certificate element consists of:
-      - CertificateData, the base64 encoded public part of a X.509 certificate
-      - AllowedCertificateUsers, contains a list of IDs for the components allowed
+      - CertificateData: the base64 encoded public part of an X.509 certificate
+      - AllowedCertificateUsers: contains a list of IDs for the components allowed
         to use the certificate. The list is optional. 
    
     InfrastructurePermission can be either: 
-      - MessageBusServer, used for the messagebus server's certificate
-      - MessageBusClient, used for clients of the messagebus
-      - FileExchangeServer, used for file exchange server certificate
-      - FileExcahngeClient, used for clients of the file exchange server
+      - MessageBusServer: used for the message bus server’s certificate
+      - MessageBusClient: used for clients of the message bus
+      - FileExchangeServer: used for file exchange server certificate
+      - FileExcahngeClient: used for clients of the file exchange server
       - MessageSigner, used for pillars to allow them to sign messages (responses)
       
-    OperationPermission element consistes of:
-      - Operation, which is one of:
-        + GetFile, for allowing IdentifyPillarsForGetFileRequest's and GetFileRequest's.
-        + PutFile, for allowing IdentifyPillarsForPutFileRequest's and PutFileRequest's.
-        + GetChecksums, for allowing IdentifyPillarsForGetChecksumsRequest's and 
+    OperationPermission element consists of:
+      - Operation, one of:
+        + GetFile: for allowing IdentifyPillarsForGetFileRequest's and GetFileRequest's.
+        + PutFile: for allowing IdentifyPillarsForPutFileRequest's and PutFileRequest's.
+        + GetChecksums: for allowing IdentifyPillarsForGetChecksumsRequest's and
           GetChecksumsRequest's.
-        + GetFileIDs, for allowing IdentifyPillarsForGetFileIDsRequest's and 
+        + GetFileIDs: for allowing IdentifyPillarsForGetFileIDsRequest's and
           GetFileIDsRequest's.
-        + DeleteFile, for allowing IdentifyPillarsForDeleteFileRequest's and
+        + DeleteFile: for allowing IdentifyPillarsForDeleteFileRequest's and
           DeleteFileRequest's.
-        + ReplaceFile, for allowing IdentifyPillarsForReplaceFileRequest's and
+        + ReplaceFile: for allowing IdentifyPillarsForReplaceFileRequest's and
           ReplaceFileRequest's. 
-        + GetAuditTrails, for allowing IdentifyContributorsForGetAuditTrailsRequest's 
+        + GetAuditTrails: for allowing IdentifyContributorsForGetAuditTrailsRequest's
           and GetAuditTrailsRequest's
-        + GetStatus, for allowing IdentifyContributorsForGetStatusRequest's and 
+        + GetStatus: for allowing IdentifyContributorsForGetStatusRequest's and
           GetStatusRequest's. 
-        + All, "meta permission" allowing anything to be performed. 
-      - AllowedComponents, a list of IDs for components where the OperationPermission
+        + All: "meta permission" allowing anything to be performed.
+      - AllowedComponents: a list of IDs for components where the OperationPermission
         is valid. 
   -->
   <PermissionSet>
-     <Permission>
-      <Description>Messagebus server certificate</Description>
+    <Permission>
+      <Description>Message bus server certificate</Description>
       <Certificate>
         <CertificateData>
           ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrtsuvwxyz0123456789++
@@ -244,7 +245,7 @@
       </Certificate>
       <InfrastructurePermission>MessageBusServer</InfrastructurePermission>
     </Permission>
-         <Permission>
+    <Permission>
       <Description>HTTPS server certificate</Description>
       <Certificate>
         <CertificateData>
@@ -267,7 +268,7 @@
       </Certificate>
       <InfrastructurePermission>FileExchangeServer</InfrastructurePermission>
     </Permission>
-         <Permission>
+    <Permission>
       <Description>Pillar1 certificate</Description>
       <Certificate>
         <CertificateData>
@@ -320,5 +321,5 @@
         <Operation>All</Operation>
       </OperationPermission>
     </Permission>
-</PermissionSet>
+  </PermissionSet>
 </RepositorySettings>

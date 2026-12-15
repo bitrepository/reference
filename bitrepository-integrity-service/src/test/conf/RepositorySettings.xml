@@ -42,9 +42,6 @@
     <AlarmDestination>PILLAR-TEST-ALARM-TOPIC</AlarmDestination>
     <MessageBusConfiguration>
       <Name>PillarIntegrationTestMessageBus</Name>
-      <!--
-      <URL>failover://(tcp://sandkasse-01.kb.dk:61616?keepAlive=true)?timeout=10000</URL>
-      -->
       <URL>tcp://localhost:61616</URL>
     </MessageBusConfiguration>
   </ProtocolSettings>
