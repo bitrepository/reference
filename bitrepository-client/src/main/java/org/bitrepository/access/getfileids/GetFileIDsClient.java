@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 - 2011 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -28,6 +28,7 @@ import org.bitrepository.access.ContributorQuery;
 import org.bitrepository.client.eventhandler.EventHandler;
 
 import java.net.URL;
+import java.util.List;
 
 /**
  * Interface for GetFileIDs client exposing the GetFileIDs functionality.
@@ -50,13 +51,13 @@ public interface GetFileIDsClient {
      *
      * @param collectionID       Identifies the collection the fileIDs should be retrieved from.
      * @param contributorQueries Defines which fileIDs to retrieve. If null all fileIDs from all contributors are
-     *                           returned. Note that
+     *                           returned. An empty list names no contributors, so the operation fails.
      * @param fileID             The optional fileID to retrieve file information for. If <code>null</code> file information are
      *                           retrieved for all files.
      * @param addressForResult   The address for delivering the results of the operation. If this is null, then it is
      *                           returned through the messages.
      * @param eventHandler       The eventHandler to keep track of the operation.
      */
-    void getFileIDs(String collectionID, ContributorQuery[] contributorQueries, String fileID, URL addressForResult,
+    void getFileIDs(String collectionID, List<ContributorQuery> contributorQueries, String fileID, URL addressForResult,
                     EventHandler eventHandler);
 }

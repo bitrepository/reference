@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Integrity Service
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -32,65 +32,55 @@ import org.bitrepository.bitrepositoryelements.ResponseCode;
 import org.bitrepository.bitrepositoryelements.ResultingChecksums;
 import org.bitrepository.client.eventhandler.CompleteEvent;
 import org.bitrepository.client.eventhandler.ContributorFailedEvent;
-import org.bitrepository.client.eventhandler.EventHandler;
 import org.bitrepository.client.eventhandler.IdentificationCompleteEvent;
 import org.bitrepository.client.eventhandler.OperationFailedEvent;
 import org.bitrepository.common.utils.Base16Utils;
 import org.bitrepository.common.utils.CalendarUtils;
 import org.bitrepository.common.utils.SettingsUtils;
+import org.bitrepository.integrityservice.alerter.RecordingIntegrityAlerter;
 import org.bitrepository.integrityservice.cache.IntegrityModel;
+import org.bitrepository.integrityservice.collector.ScriptedIntegrityInformationCollector;
+import org.bitrepository.integrityservice.workflow.IntegrityContributors;
+import org.bitrepository.integrityservice.workflow.step.StubIntegrityModel.AddedChecksums;
 import org.bitrepository.service.exception.WorkflowAbortedException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.mockito.invocation.InvocationOnMock;
-import org.mockito.stubbing.Answer;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addStep;
-import static org.mockito.AdditionalMatchers.or;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
-import static org.mockito.Mockito.when;
 
-@SuppressWarnings("rawtypes")
 public class UpdateChecksumsStepTest extends WorkflowstepTest {
     public static final String TEST_PILLAR_1 = "test-pillar-1";
     public static final String TEST_FILE_1 = "test-file-1";
     public static final String DEFAULT_CHECKSUM = "0123456789";
 
+    private final ScriptedIntegrityInformationCollector collector = new ScriptedIntegrityInformationCollector();
+    private final StubIntegrityModel model = new StubIntegrityModel();
+    private final RecordingIntegrityAlerter alerter = new RecordingIntegrityAlerter();
+
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void testPositiveReply() throws WorkflowAbortedException {
         addDescription("Test the step for updating the checksums can handle COMPLETE operation event.");
-        doAnswer(invocation -> {
-            EventHandler eventHandler = invocation.getArgument(6, EventHandler.class);
+        collector.checksumsResponder = (call, eventHandler) -> {
+            eventHandler.handleEvent(new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION,
+                    createResultingChecksums(DEFAULT_CHECKSUM), createChecksumSpecTYPE(), false));
             eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1))).thenReturn(new HashSet<>());
+        };
+        IntegrityContributors integrityContributors = new IntegrityContributors(List.of(TEST_PILLAR_1), 1);
 
         UpdateChecksumsStep step = new IncrementalUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step.performStep();
-        verify(collector).getChecksums(eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class),
-                any(), anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-        verifyNoMoreInteractions(alerter);
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        Assertions.assertEquals(TEST_COLLECTION, collector.checksumsCalls.getFirst().collectionID());
+        Assertions.assertEquals(List.of(), alerter.alerts);
     }
 
     @Test
@@ -98,33 +88,21 @@ public class UpdateChecksumsStepTest extends WorkflowstepTest {
     void testAbortWorkflowWhenNegativeReply() {
         addDescription("Test the step for updating the checksums will abort the workflow in case "
                + "of FAILURE operation event and AbortOnFailedContributor = true .");
-        doAnswer(invocation -> {
-            EventHandler eventHandler = invocation.getArgument(6, EventHandler.class);
+        collector.checksumsResponder = (call, eventHandler) -> {
             eventHandler.handleEvent(new ContributorFailedEvent(TEST_PILLAR_1, TEST_COLLECTION, ResponseCode.FAILURE));
             eventHandler.handleEvent(new OperationFailedEvent(TEST_COLLECTION, "Problem encountered", null));
-            return null;
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1)))
-                .thenReturn(new HashSet<>());
-        when(integrityContributors.getFailedContributors()).thenReturn(new HashSet<>(List.of(TEST_PILLAR_1)));
+        };
+        // A single failure marks the pillar as failed.
+        IntegrityContributors integrityContributors = new IntegrityContributors(List.of(TEST_PILLAR_1), 1);
 
         settings.getReferenceSettings().getIntegrityServiceSettings().setAbortOnFailedContributor(true);
         UpdateChecksumsStep step = new IncrementalUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
-        try {
-            step.performStep();
-            Assertions.fail("The step should have thrown an WorkflowAbortedException");
-        } catch (WorkflowAbortedException e) {
-            // nothing to do here
-        }
-        verify(collector).getChecksums(eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-        verify(integrityContributors).failContributor(eq(TEST_PILLAR_1));
-        verify(alerter).integrityFailed(anyString(), eq(TEST_COLLECTION));
+
+        Assertions.assertThrows(WorkflowAbortedException.class, step::performStep);
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        Assertions.assertEquals(Set.of(TEST_PILLAR_1), integrityContributors.getFailedContributors());
+        assertOneIntegrityFailedAlert();
     }
 
     @Test
@@ -133,43 +111,30 @@ public class UpdateChecksumsStepTest extends WorkflowstepTest {
         addDescription("Test the step for updating the file ids will retry on a FAILED event");
 
         final ResultingChecksums resultingChecksums = createResultingChecksums(DEFAULT_CHECKSUM, TEST_FILE_1);
-        doAnswer(new Answer() {
-            boolean firstAnswer = true;
-
-            public Void answer(InvocationOnMock invocation) {
-                EventHandler eventHandler = invocation.getArgument(6, EventHandler.class);
-                if (firstAnswer) {
-                    firstAnswer = false;
-                    eventHandler.handleEvent(new ContributorFailedEvent(TEST_PILLAR_1, TEST_COLLECTION, ResponseCode.FAILURE));
-                    eventHandler.handleEvent(new OperationFailedEvent(TEST_COLLECTION, "Problem encountered", null));
-                } else {
-                    eventHandler.handleEvent(new IdentificationCompleteEvent(TEST_COLLECTION, List.of(TEST_PILLAR_1)));
-                    eventHandler.handleEvent(new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION,
-                            resultingChecksums, createChecksumSpecTYPE(), false));
-                    eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-                }
-                return null;
+        collector.checksumsResponder = (call, eventHandler) -> {
+            if (call == 1) {
+                eventHandler.handleEvent(new ContributorFailedEvent(TEST_PILLAR_1, TEST_COLLECTION, ResponseCode.FAILURE));
+                eventHandler.handleEvent(new OperationFailedEvent(TEST_COLLECTION, "Problem encountered", null));
+            } else {
+                eventHandler.handleEvent(new IdentificationCompleteEvent(TEST_COLLECTION, List.of(TEST_PILLAR_1)));
+                eventHandler.handleEvent(new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION,
+                        resultingChecksums, createChecksumSpecTYPE(), false));
+                eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
             }
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1)))
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1)))
-                .thenReturn(new HashSet<>());
-        when(integrityContributors.getFailedContributors()).thenReturn(new HashSet<>());
+        };
+        // A single failure leaves the pillar active, so the step collects from it again.
+        IntegrityContributors integrityContributors = new IntegrityContributors(List.of(TEST_PILLAR_1), 2);
 
         UpdateChecksumsStep step = new IncrementalUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step.performStep();
-        verify(collector, times(2)).getChecksums(eq(TEST_COLLECTION), any(),
-                any(ChecksumSpecTYPE.class), any(), anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-        verify(model).addChecksums(resultingChecksums.getChecksumDataItems(), TEST_PILLAR_1, TEST_COLLECTION);
-        verifyNoMoreInteractions(alerter);
-        verify(integrityContributors).failContributor(eq(TEST_PILLAR_1));
-        verify(integrityContributors).finishContributor(eq(TEST_PILLAR_1));
-
+        Assertions.assertEquals(2, collector.checksumsCalls.size());
+        Assertions.assertEquals(
+                List.of(new AddedChecksums(resultingChecksums.getChecksumDataItems(), TEST_PILLAR_1, TEST_COLLECTION)),
+                model.addedChecksums);
+        Assertions.assertEquals(List.of(), alerter.alerts);
+        Assertions.assertEquals(Set.of(TEST_PILLAR_1), integrityContributors.getFinishedContributors());
+        Assertions.assertEquals(Set.of(), integrityContributors.getFailedContributors());
     }
 
     @Test
@@ -177,31 +142,21 @@ public class UpdateChecksumsStepTest extends WorkflowstepTest {
     void testContinueWorkflowNegativeReply() throws WorkflowAbortedException {
         addDescription("Test the step for updating the checksums will continue the workflow in case "
                 + "of FAILURE operation event and AbortOnFailedContributor = false .");
-        doAnswer(new Answer() {
-            public Void answer(InvocationOnMock invocation) {
-                EventHandler eventHandler = invocation.getArgument(6, EventHandler.class);
-                eventHandler.handleEvent(new ContributorFailedEvent(TEST_PILLAR_1, TEST_COLLECTION, ResponseCode.FAILURE));
-                eventHandler.handleEvent(new OperationFailedEvent(TEST_COLLECTION, "Problem encountered", null));
-                return null;
-            }
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1)))
-                .thenReturn(new HashSet<>());
-        when(integrityContributors.getFailedContributors()).thenReturn(new HashSet<>(List.of(TEST_PILLAR_1)));
+        collector.checksumsResponder = (call, eventHandler) -> {
+            eventHandler.handleEvent(new ContributorFailedEvent(TEST_PILLAR_1, TEST_COLLECTION, ResponseCode.FAILURE));
+            eventHandler.handleEvent(new OperationFailedEvent(TEST_COLLECTION, "Problem encountered", null));
+        };
+        // A single failure marks the pillar as failed.
+        IntegrityContributors integrityContributors = new IntegrityContributors(List.of(TEST_PILLAR_1), 1);
 
         settings.getReferenceSettings().getIntegrityServiceSettings().setAbortOnFailedContributor(false);
         UpdateChecksumsStep step = new IncrementalUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step.performStep();
 
-        verify(integrityContributors).failContributor(eq(TEST_PILLAR_1));
-        verify(collector).getChecksums(eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-        verify(alerter).integrityFailed(anyString(), eq(TEST_COLLECTION));
+        Assertions.assertEquals(Set.of(TEST_PILLAR_1), integrityContributors.getFailedContributors());
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        assertOneIntegrityFailedAlert();
     }
 
     @Test
@@ -209,29 +164,22 @@ public class UpdateChecksumsStepTest extends WorkflowstepTest {
     void testIngestOfResults() throws WorkflowAbortedException {
         addDescription("Test the step for updating the checksums delivers the results to the integrity model.");
         final ResultingChecksums resultingChecksums = createResultingChecksums(DEFAULT_CHECKSUM, TEST_FILE_1);
-        doAnswer(invocation -> {
-            EventHandler eventHandler = invocation.getArgument(6, EventHandler.class);
+        collector.checksumsResponder = (call, eventHandler) -> {
             eventHandler.handleEvent(new IdentificationCompleteEvent(TEST_COLLECTION, List.of(TEST_PILLAR_1)));
             eventHandler.handleEvent(new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION,
                       resultingChecksums, createChecksumSpecTYPE(), false));
             eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1))).thenReturn(new HashSet<>());
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1))).thenReturn(new HashSet<>());
+        };
+        IntegrityContributors integrityContributors = new IntegrityContributors(List.of(TEST_PILLAR_1), 1);
 
         UpdateChecksumsStep step = new IncrementalUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step.performStep();
-        verify(collector).getChecksums(eq(TEST_COLLECTION), any(),
-                any(ChecksumSpecTYPE.class), any(), anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-        verify(model).addChecksums(resultingChecksums.getChecksumDataItems(), TEST_PILLAR_1, TEST_COLLECTION);
-        verifyNoMoreInteractions(alerter);
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        Assertions.assertEquals(
+                List.of(new AddedChecksums(resultingChecksums.getChecksumDataItems(), TEST_PILLAR_1, TEST_COLLECTION)),
+                model.addedChecksums);
+        Assertions.assertEquals(List.of(), alerter.alerts);
     }
 
     @Test
@@ -239,28 +187,23 @@ public class UpdateChecksumsStepTest extends WorkflowstepTest {
     void testCallForChangingChecksumStates() throws WorkflowAbortedException {
         addDescription("Test the step for updating the checksums delivers the results to the integrity model.");
         final ResultingChecksums resultingChecksums = createResultingChecksums(DEFAULT_CHECKSUM, TEST_FILE_1);
-        doAnswer(invocation -> {
-            EventHandler eventHandler = invocation.getArgument(6, EventHandler.class);
+        collector.checksumsResponder = (call, eventHandler) -> {
             eventHandler.handleEvent(new IdentificationCompleteEvent(TEST_COLLECTION, List.of(TEST_PILLAR_1)));
             eventHandler.handleEvent(new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION,
                       resultingChecksums, createChecksumSpecTYPE(), false));
             eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1))).thenReturn(new HashSet<>());
+        };
+        IntegrityContributors integrityContributors = new IntegrityContributors(List.of(TEST_PILLAR_1), 1);
 
         UpdateChecksumsStep step = new FullUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step.performStep();
-        verify(collector).getChecksums(eq(TEST_COLLECTION), any(),
-                any(ChecksumSpecTYPE.class), any(), anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-        verify(model).resetChecksumCollectionProgress(TEST_COLLECTION);
-        verify(model).addChecksums(resultingChecksums.getChecksumDataItems(), TEST_PILLAR_1, TEST_COLLECTION);
-        verifyNoMoreInteractions(alerter);
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        Assertions.assertEquals(List.of(TEST_COLLECTION), model.checksumCollectionResets);
+        Assertions.assertEquals(
+                List.of(new AddedChecksums(resultingChecksums.getChecksumDataItems(), TEST_PILLAR_1, TEST_COLLECTION)),
+                model.addedChecksums);
+        Assertions.assertEquals(List.of(), alerter.alerts);
     }
 
     @Test
@@ -269,38 +212,25 @@ public class UpdateChecksumsStepTest extends WorkflowstepTest {
         addDescription("Test that the number of partial is used for generating more than one request.");
         final ResultingChecksums resultingChecksums = createResultingChecksums(DEFAULT_CHECKSUM, TEST_FILE_1);
 
-        addStep("Setup the collector mock to generate a isPartialResult=true event the first time and a " +
+        addStep("Setup the collector to generate a isPartialResult=true event the first time and a " +
                         "isPartialResult=false the second time",
                 "The collectors getFileIDs should be called 2 time. The same goes for the 'models' addFileIDs");
-        doAnswer(new Answer() {
-            boolean firstPage = true;
-
-            public Void answer(InvocationOnMock invocation) {
-                EventHandler eventHandler = (EventHandler) invocation.getArguments()[6];
-                eventHandler.handleEvent(new IdentificationCompleteEvent(TEST_COLLECTION, List.of(TEST_PILLAR_1)));
-                eventHandler.handleEvent(new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION,
-                        resultingChecksums, createChecksumSpecTYPE(), firstPage));
-                firstPage = false;
-                eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-                return null;
-            }
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1)))
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1)))
-                .thenReturn(new HashSet<>());
+        collector.checksumsResponder = (call, eventHandler) -> {
+            eventHandler.handleEvent(new IdentificationCompleteEvent(TEST_COLLECTION, List.of(TEST_PILLAR_1)));
+            eventHandler.handleEvent(new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION,
+                    resultingChecksums, createChecksumSpecTYPE(), call == 1));
+            eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
+        };
+        IntegrityContributors integrityContributors = new IntegrityContributors(List.of(TEST_PILLAR_1), 1);
 
         UpdateChecksumsStep step = new IncrementalUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
 
         step.performStep();
-        verify(model, times(2)).addChecksums(resultingChecksums.getChecksumDataItems(),
-                TEST_PILLAR_1, TEST_COLLECTION);
-        verify(collector, times(2)).getChecksums(eq(TEST_COLLECTION), any(),
-                any(ChecksumSpecTYPE.class), any(), anyString(), any(ContributorQuery[].class), any(EventHandler.class));
+        AddedChecksums page = new AddedChecksums(resultingChecksums.getChecksumDataItems(), TEST_PILLAR_1,
+                TEST_COLLECTION);
+        Assertions.assertEquals(List.of(page, page), model.addedChecksums);
+        Assertions.assertEquals(2, collector.checksumsCalls.size());
     }
 
     @Test
@@ -308,27 +238,25 @@ public class UpdateChecksumsStepTest extends WorkflowstepTest {
     void testFullChecksumCollection() throws WorkflowAbortedException {
         addDescription("Test that the full list of checksums is requested.");
 
-        doAnswer(invocation -> {
-            invocation.getArgument(6, EventHandler.class).handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-
-        when(model.getDateForNewestChecksumEntryForPillarInstant(anyString(), anyString())).thenReturn(Instant.MIN);
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1))).thenReturn(new HashSet<>());
+        collector.checksumsResponder = (call, eventHandler) -> {
+            eventHandler.handleEvent(new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION,
+                    createResultingChecksums(DEFAULT_CHECKSUM), createChecksumSpecTYPE(), false));
+            eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
+        };
+        model.newestChecksumEntries.put(TEST_PILLAR_1, Instant.MIN);
+        IntegrityContributors integrityContributors = new IntegrityContributors(List.of(TEST_PILLAR_1), 1);
 
         UpdateChecksumsStep step = new FullUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step.performStep();
 
-        ContributorQuery[] expectedContributorQueries =
+        List<ContributorQuery> expectedContributorQueries =
                 makeFullQueries(settings.getRepositorySettings().getCollections().getCollection().getFirst().getPillarIDs().getPillarID());
 
-        verify(collector).getChecksums(eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class),
-                any(), or(anyString(),isNull()), eq(expectedContributorQueries), any(EventHandler.class));
-        verifyNoMoreInteractions(alerter);
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        Assertions.assertEquals(TEST_COLLECTION, collector.checksumsCalls.getFirst().collectionID());
+        Assertions.assertEquals(expectedContributorQueries, collector.checksumsCalls.getFirst().queries());
+        Assertions.assertEquals(List.of(), alerter.alerts);
     }
 
     @Test
@@ -336,47 +264,50 @@ public class UpdateChecksumsStepTest extends WorkflowstepTest {
     void testIncrementalChecksumCollection() throws WorkflowAbortedException {
         addDescription("Test that only the list of new checksums is requested.");
 
-        doAnswer(invocation -> {
-            EventHandler eventHandler = invocation.getArgument(6, EventHandler.class);
+        collector.checksumsResponder = (call, eventHandler) -> {
+            eventHandler.handleEvent(new ChecksumsCompletePillarEvent(TEST_PILLAR_1, TEST_COLLECTION,
+                    createResultingChecksums(DEFAULT_CHECKSUM), createChecksumSpecTYPE(), false));
             eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class), any(),
-                anyString(), any(ContributorQuery[].class), any(EventHandler.class));
-
-        when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(List.of(TEST_PILLAR_1))).thenReturn(new HashSet<>());
+        };
+        IntegrityContributors integrityContributors = new IntegrityContributors(List.of(TEST_PILLAR_1), 1);
 
         UpdateChecksumsStep step = new IncrementalUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step.performStep();
 
-        ContributorQuery[] expectedContributorQueries =
+        List<ContributorQuery> expectedContributorQueries =
                 makeQueries(settings.getRepositorySettings().getCollections().getCollection().getFirst().getPillarIDs().getPillarID(), model);
 
-        verify(collector).getChecksums(eq(TEST_COLLECTION), any(), any(ChecksumSpecTYPE.class),
-                any(), anyString(), eq(expectedContributorQueries), any(EventHandler.class));
-        verifyNoMoreInteractions(alerter);
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        Assertions.assertEquals(TEST_COLLECTION, collector.checksumsCalls.getFirst().collectionID());
+        Assertions.assertEquals(expectedContributorQueries, collector.checksumsCalls.getFirst().queries());
+        Assertions.assertEquals(List.of(), alerter.alerts);
     }
 
-    private ContributorQuery[] makeFullQueries(List<String> pillars) {
+    private void assertOneIntegrityFailedAlert() {
+        Assertions.assertEquals(List.of(RecordingIntegrityAlerter.Kind.INTEGRITY_FAILED),
+                alerter.alerts.stream().map(RecordingIntegrityAlerter.Alert::kind).toList());
+        Assertions.assertEquals(TEST_COLLECTION, alerter.alerts.getFirst().collectionID());
+    }
+
+    private List<ContributorQuery> makeFullQueries(List<String> pillars) {
         List<ContributorQuery> res = new ArrayList<>();
         for (String pillar : pillars) {
             Instant latestChecksumDate = Instant.MIN;
             res.add(new ContributorQuery(pillar, latestChecksumDate, null, SettingsUtils.DEFAULT_MAX_CLIENT_PAGE_SIZE));
         }
 
-        return res.toArray(new ContributorQuery[pillars.size()]);
+        return res;
     }
 
-    private ContributorQuery[] makeQueries(List<String> pillars, IntegrityModel store) {
+    private List<ContributorQuery> makeQueries(List<String> pillars, IntegrityModel store) {
         List<ContributorQuery> res = new ArrayList<>();
         for (String pillar : pillars) {
             Instant latestChecksumDate = store.getDateForNewestChecksumEntryForPillarInstant(pillar, TEST_COLLECTION);
             res.add(new ContributorQuery(pillar, latestChecksumDate, null, SettingsUtils.DEFAULT_MAX_CLIENT_PAGE_SIZE));
         }
 
-        return res.toArray(new ContributorQuery[pillars.size()]);
+        return res;
     }
 
 

@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -41,7 +41,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URL;
-import java.util.Arrays;
+import java.util.List;
 
 /**
  * The default <code>GetChecksumsClient</code>.
@@ -65,7 +65,7 @@ public class ConversationBasedGetChecksumsClient extends AbstractClient implemen
 
 
     @Override
-    public void getChecksums(String collectionID, ContributorQuery[] contributorQueries, String fileID,
+    public void getChecksums(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
                              ChecksumSpecTYPE checksumSpec, URL addressForResult, EventHandler eventHandler,
                              String auditTrailInformation) {
         ArgumentValidator.checkNotNullOrEmpty(collectionID, "collectionID");
@@ -78,7 +78,7 @@ public class ConversationBasedGetChecksumsClient extends AbstractClient implemen
 
         log.info("Requesting the checksums for file '{}' with the specifications '{}' with query {}." +
                         (addressForResult != null ? " The result should be uploaded to '{}'." : ""),
-                fileID, checksumSpec, Arrays.asList(contributorQueries), addressForResult);
+                fileID, checksumSpec, contributorQueries, addressForResult);
 
         GetChecksumsConversationContext context = new GetChecksumsConversationContext(collectionID,
                 contributorQueries, fileID, checksumSpec, addressForResult, settings, messageBus, clientID,

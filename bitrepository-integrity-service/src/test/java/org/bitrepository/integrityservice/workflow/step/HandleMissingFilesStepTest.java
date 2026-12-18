@@ -23,30 +23,26 @@ package org.bitrepository.integrityservice.workflow.step;
 
 import org.bitrepository.TestGroups;
 import org.bitrepository.integrityservice.cache.FileInfo;
-import org.bitrepository.integrityservice.cache.database.IntegrityIssueIterator;
 import org.bitrepository.integrityservice.reports.IntegrityReporter;
 import org.bitrepository.integrityservice.statistics.StatisticsCollector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.io.File;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 class HandleMissingFilesStepTest extends WorkflowstepTest {
     private static final String TEST_PILLAR_2 = "test-pillar-2";
     private static final String TEST_FILE = "test-file-1";
 
-    private IntegrityReporter reporter;
+    private final StubIntegrityModel model = new StubIntegrityModel();
+    private RecordingReporter reporter;
     private StatisticsCollector statisticsCollector;
     private HandleMissingFilesStep step;
 
@@ -54,8 +50,7 @@ class HandleMissingFilesStepTest extends WorkflowstepTest {
     void setupStep() {
         settings.getRepositorySettings().getCollections().getCollection().getFirst().getPillarIDs().getPillarID()
                 .add(TEST_PILLAR_2);
-        reporter = mock(IntegrityReporter.class);
-        when(reporter.getCollectionID()).thenReturn(TEST_COLLECTION);
+        reporter = new RecordingReporter(TEST_COLLECTION);
         statisticsCollector = new StatisticsCollector(TEST_COLLECTION);
         step = new HandleMissingFilesStep(model, reporter, statisticsCollector, Duration.ofHours(1));
     }
@@ -67,8 +62,7 @@ class HandleMissingFilesStepTest extends WorkflowstepTest {
 
         step.performStep();
 
-        verify(reporter).reportMissingFile(TEST_FILE, TEST_PILLAR_2);
-        verify(reporter, never()).reportMissingFile(eq(TEST_FILE), eq(TEST_PILLAR_1));
+        assertEquals(List.of(new MissingFile(TEST_FILE, TEST_PILLAR_2)), reporter.missingFiles);
         assertEquals(0L, statisticsCollector.getPillarCollectionStat(TEST_PILLAR_1).getMissingFiles());
         assertEquals(1L, statisticsCollector.getPillarCollectionStat(TEST_PILLAR_2).getMissingFiles());
     }
@@ -80,8 +74,8 @@ class HandleMissingFilesStepTest extends WorkflowstepTest {
 
         step.performStep();
 
-        verify(reporter).reportMissingFile(TEST_FILE, TEST_PILLAR_1);
-        verify(reporter).reportMissingFile(TEST_FILE, TEST_PILLAR_2);
+        assertEquals(List.of(new MissingFile(TEST_FILE, TEST_PILLAR_1), new MissingFile(TEST_FILE, TEST_PILLAR_2)),
+                reporter.missingFiles);
         assertEquals(1L, statisticsCollector.getPillarCollectionStat(TEST_PILLAR_1).getMissingFiles());
         assertEquals(1L, statisticsCollector.getPillarCollectionStat(TEST_PILLAR_2).getMissingFiles());
     }
@@ -93,15 +87,92 @@ class HandleMissingFilesStepTest extends WorkflowstepTest {
 
         step.performStep();
 
-        verify(reporter, never()).reportMissingFile(any(), any());
+        assertEquals(List.of(), reporter.missingFiles);
         assertEquals(0L, statisticsCollector.getPillarCollectionStat(TEST_PILLAR_2).getMissingFiles());
     }
 
     private void whenFileIsMissingSomewhere(Instant earliestFileInstant, FileInfo... fileInfos) {
-        IntegrityIssueIterator issues = mock(IntegrityIssueIterator.class);
-        when(issues.getNextIntegrityIssue()).thenReturn(TEST_FILE).thenReturn(null);
-        when(model.findFilesWithMissingCopies(eq(TEST_COLLECTION), any(), any(), any())).thenReturn(issues);
-        when(model.getEarliestFileInstant(TEST_COLLECTION, TEST_FILE)).thenReturn(earliestFileInstant);
-        when(model.getFileInfos(TEST_FILE, TEST_COLLECTION)).thenReturn(List.of(fileInfos));
+        model.filesWithMissingCopies.add(TEST_FILE);
+        model.earliestFileInstants.put(TEST_FILE, earliestFileInstant);
+        model.fileInfos.put(TEST_FILE, List.of(fileInfos));
+    }
+
+    private record MissingFile(String fileID, String pillarID) {
+    }
+
+    /**
+     * Records the missing files the step reports. The other reports are not used by the step and fail.
+     */
+    private static final class RecordingReporter implements IntegrityReporter {
+        private final String collectionID;
+        final List<MissingFile> missingFiles = new ArrayList<>();
+
+        RecordingReporter(String collectionID) {
+            this.collectionID = collectionID;
+        }
+
+        @Override
+        public String getCollectionID() {
+            return collectionID;
+        }
+
+        @Override
+        public void reportMissingFile(String fileID, String pillarID) {
+            missingFiles.add(new MissingFile(fileID, pillarID));
+        }
+
+        @Override
+        public boolean hasIntegrityIssues() {
+            throw notUsed();
+        }
+
+        @Override
+        public boolean hasReport() {
+            throw notUsed();
+        }
+
+        @Override
+        public File getReportDir() {
+            throw notUsed();
+        }
+
+        @Override
+        public File getReport() {
+            throw notUsed();
+        }
+
+        @Override
+        public void generateReport() {
+            throw notUsed();
+        }
+
+        @Override
+        public String generateSummaryOfReport() {
+            throw notUsed();
+        }
+
+        @Override
+        public void reportDeletedFile(String pillarID, String fileID) {
+            throw notUsed();
+        }
+
+        @Override
+        public void reportChecksumIssue(String fileID, String pillarID) {
+            throw notUsed();
+        }
+
+        @Override
+        public void reportMissingChecksum(String fileID, String pillarID) {
+            throw notUsed();
+        }
+
+        @Override
+        public void reportObsoleteChecksum(String fileID, String pillarID) {
+            throw notUsed();
+        }
+
+        private static UnsupportedOperationException notUsed() {
+            return new UnsupportedOperationException("Not used by HandleMissingFilesStep");
+        }
     }
 }

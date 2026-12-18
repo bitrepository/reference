@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Access
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -31,6 +31,7 @@ import org.bitrepository.protocol.messagebus.MessageSender;
 
 import java.net.URL;
 import java.util.Collection;
+import java.util.List;
 
 /**
  * Encapsulates the context for a GetChecksums operation.
@@ -38,7 +39,7 @@ import java.util.Collection;
 public class GetChecksumsConversationContext extends ConversationContext {
     private final URL urlForResult;
     private final ChecksumSpecTYPE checksumSpec;
-    private final ContributorQuery[] contributorQueries;
+    private final List<ContributorQuery> contributorQueries;
 
     /**
      * Extends the {@link ConversationContext} constructor with
@@ -58,7 +59,7 @@ public class GetChecksumsConversationContext extends ConversationContext {
      */
     public GetChecksumsConversationContext(
             String collectionID,
-            ContributorQuery[] contributorQueries,
+            List<ContributorQuery> contributorQueries,
             String fileID,
             ChecksumSpecTYPE checksumSpec,
             URL urlForResult,
@@ -70,12 +71,13 @@ public class GetChecksumsConversationContext extends ConversationContext {
             String auditTrailInformation) {
         super(collectionID, OperationType.GET_CHECKSUMS, settings, messageSender, clientID, fileID, contributors,
                 eventHandler, auditTrailInformation);
-        this.contributorQueries = contributorQueries;
+        // The conversation reads the queries later on another thread, so later changes by the caller must not reach it.
+        this.contributorQueries = List.copyOf(contributorQueries);
         this.urlForResult = urlForResult;
         this.checksumSpec = checksumSpec;
     }
 
-    public ContributorQuery[] getContributorQueries() {
+    public List<ContributorQuery> getContributorQueries() {
         return contributorQueries;
     }
 

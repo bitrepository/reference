@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 - 2011 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -39,7 +39,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URL;
-import java.util.Arrays;
+import java.util.List;
 
 /**
  * The reference implementation of the client side of the GetFileIDs identification and operation.
@@ -63,7 +63,7 @@ public class ConversationBasedGetFileIDsClient extends AbstractClient implements
     }
 
     @Override
-    public void getFileIDs(String collectionID, ContributorQuery[] contributorQueries, String fileID,
+    public void getFileIDs(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
             URL addressForResult, EventHandler eventHandler) {
         ArgumentValidator.checkNotNullOrEmpty(collectionID, "collectionID");
         validateFileID(fileID);
@@ -72,7 +72,7 @@ public class ConversationBasedGetFileIDsClient extends AbstractClient implements
                     SettingsUtils.getPillarIDsForCollection(collectionID));
         }
 
-        log.info("Requesting the fileIDs for file '{}' with query {}. {}", fileID, Arrays.asList(contributorQueries),
+        log.info("Requesting the fileIDs for file '{}' with query {}. {}", fileID, contributorQueries,
                 (addressForResult != null ? "The result should be uploaded to '" + addressForResult + "'." : ""));
 
         GetFileIDsConversationContext context = new GetFileIDsConversationContext(

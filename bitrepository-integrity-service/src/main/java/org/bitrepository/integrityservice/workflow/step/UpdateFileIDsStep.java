@@ -39,6 +39,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -89,7 +90,7 @@ public abstract class UpdateFileIDsStep extends AbstractWorkFlowStep {
             log.debug("Collecting fileIDs from: {}", pillarsToCollectFrom);
             while (!pillarsToCollectFrom.isEmpty()) {
                 IntegrityCollectorEventHandler eventHandler = new IntegrityCollectorEventHandler(store, timeout, integrityContributors);
-                ContributorQuery[] queries = getQueries(pillarsToCollectFrom);
+                List<ContributorQuery> queries = getQueries(pillarsToCollectFrom);
                 collector.getFileIDs(collectionID, pillarsToCollectFrom, "IntegrityService: " + getName(), queries, eventHandler);
 
                 OperationEvent event = eventHandler.getFinish();
@@ -132,10 +133,10 @@ public abstract class UpdateFileIDsStep extends AbstractWorkFlowStep {
      * @param pillars The pillars to collect from.
      * @return The queries for the pillars for collecting the file ids.
      */
-    private ContributorQuery[] getQueries(Collection<String> pillars) {
+    private List<ContributorQuery> getQueries(Collection<String> pillars) {
         return pillars.stream()
                 .map(pillar -> new ContributorQuery(pillar, store.getDateForNewestFileEntryForPillarInstant(pillar, collectionID),
                         null, maxNumberOfResultsPerConversation))
-                .toArray(ContributorQuery[]::new);
+                .toList();
     }
 }

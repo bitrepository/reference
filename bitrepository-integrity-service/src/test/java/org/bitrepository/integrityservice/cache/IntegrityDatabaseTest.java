@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -35,12 +35,10 @@ import org.bitrepository.common.utils.CalendarUtils;
 import org.bitrepository.common.utils.SettingsUtils;
 import org.bitrepository.integrityservice.IntegrityDatabaseTestCase;
 import org.bitrepository.integrityservice.cache.database.IntegrityIssueIterator;
-import org.bitrepository.service.audit.AuditTrailManager;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 import java.math.BigInteger;
 import java.time.Instant;
@@ -53,7 +51,6 @@ import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
 import static org.bitrepository.common.utils.AllureTestUtils.addStep;
 
 class IntegrityDatabaseTest extends IntegrityDatabaseTestCase {
-    AuditTrailManager auditManager;
     String TEST_PILLAR_1 = "MY-TEST-PILLAR-1";
     String TEST_PILLAR_2 = "MY-TEST-PILLAR-2";
 
@@ -65,7 +62,6 @@ class IntegrityDatabaseTest extends IntegrityDatabaseTestCase {
     @BeforeEach
     public void setup() throws Exception {
         TEST_COLLECTIONID = settings.getRepositorySettings().getCollections().getCollection().get(0).getID();
-        auditManager = Mockito.mock(AuditTrailManager.class);
     }
 
     @Override
@@ -181,6 +177,49 @@ class IntegrityDatabaseTest extends IntegrityDatabaseTestCase {
                     CalendarUtils.convertFromXMLGregorianCalendarToInstant(csData.get(0).getCalculationTimestamp()),
                     fi.getDateForLastChecksumCheckInstant());
         }
+    }
+
+    @Test
+    @Tag(TestGroups.REGRESSIONTEST)
+    @Tag(TestGroups.DATABASETEST)
+    @Tag(INTEGRITYTEST)
+    void emptyChecksumPageKeepsTheNewestChecksumDate() {
+        addDescription("Tests that a pillar delivering an empty page of checksums is accepted and does not change "
+                + "the newest checksum date the next incremental collection starts from.");
+        IntegrityModel model = new IntegrityDatabase(settings);
+        insertChecksumDataForModel(model, getChecksumResults(TEST_FILE_ID, TEST_CHECKSUM), TEST_PILLAR_1,
+                TEST_COLLECTIONID);
+        Instant newestChecksum = model.getDateForNewestChecksumEntryForPillarInstant(TEST_PILLAR_1, TEST_COLLECTIONID);
+        Assertions.assertNotNull(newestChecksum);
+
+        addStep("Deliver an empty checksum page from a pillar with checksums and from one without",
+                "The newest checksum dates should be unchanged");
+        model.addChecksums(List.of(), TEST_PILLAR_1, TEST_COLLECTIONID);
+        model.addChecksums(List.of(), TEST_PILLAR_2, TEST_COLLECTIONID);
+        Assertions.assertEquals(newestChecksum,
+                model.getDateForNewestChecksumEntryForPillarInstant(TEST_PILLAR_1, TEST_COLLECTIONID));
+        Assertions.assertNull(model.getDateForNewestChecksumEntryForPillarInstant(TEST_PILLAR_2, TEST_COLLECTIONID));
+    }
+
+    @Test
+    @Tag(TestGroups.REGRESSIONTEST)
+    @Tag(TestGroups.DATABASETEST)
+    @Tag(INTEGRITYTEST)
+    void emptyFileIDsPageKeepsTheNewestFileDate() {
+        addDescription("Tests that a pillar delivering an empty page of file ids is accepted and does not change "
+                + "the newest file date the next incremental collection starts from.");
+        IntegrityModel model = new IntegrityDatabase(settings);
+        model.addFileIDs(getFileIDsData(TEST_FILE_ID), TEST_PILLAR_1, TEST_COLLECTIONID);
+        Instant newestFile = model.getDateForNewestFileEntryForPillarInstant(TEST_PILLAR_1, TEST_COLLECTIONID);
+        Assertions.assertNotNull(newestFile);
+
+        addStep("Deliver an empty file ids page from a pillar with files and from one without",
+                "The newest file dates should be unchanged");
+        model.addFileIDs(getFileIDsData(), TEST_PILLAR_1, TEST_COLLECTIONID);
+        model.addFileIDs(getFileIDsData(), TEST_PILLAR_2, TEST_COLLECTIONID);
+        Assertions.assertEquals(newestFile,
+                model.getDateForNewestFileEntryForPillarInstant(TEST_PILLAR_1, TEST_COLLECTIONID));
+        Assertions.assertNull(model.getDateForNewestFileEntryForPillarInstant(TEST_PILLAR_2, TEST_COLLECTIONID));
     }
 
     @Test

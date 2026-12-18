@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Integrity Service
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -23,77 +23,62 @@ package org.bitrepository.integrityservice.workflow.step;
 
 import org.bitrepository.TestGroups;
 import org.bitrepository.client.eventhandler.CompleteEvent;
-import org.bitrepository.client.eventhandler.EventHandler;
 import org.bitrepository.client.eventhandler.OperationFailedEvent;
+import org.bitrepository.integrityservice.alerter.RecordingIntegrityAlerter;
+import org.bitrepository.integrityservice.collector.ScriptedIntegrityInformationCollector;
+import org.bitrepository.integrityservice.collector.ScriptedIntegrityInformationCollector.GetFileCall;
 import org.bitrepository.integrityservice.workflow.IntegrityWorkflowContext;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.mockito.invocation.InvocationOnMock;
-import org.mockito.stubbing.Answer;
 
 import java.net.URI;
 import java.net.URL;
+import java.util.List;
 
 import static org.bitrepository.common.utils.AllureTestUtils.addDescription;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-@SuppressWarnings("rawtypes")
 public class GetFileStepTest extends WorkflowstepTest {
     public static final String TEST_PILLAR_1 = "test-pillar-1";
     public static final String TEST_FILE_1 = "test-file-1";
+
+    private final ScriptedIntegrityInformationCollector collector = new ScriptedIntegrityInformationCollector();
+    private final StubIntegrityModel model = new StubIntegrityModel();
+    private final RecordingIntegrityAlerter alerter = new RecordingIntegrityAlerter();
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void testPositiveReply() throws Exception {
         addDescription("Test the step for getting the file can handle COMPLETE operation event.");
-        doAnswer(new Answer() {
-            public Void answer(InvocationOnMock invocation) {
-                EventHandler eventHandler = (EventHandler) invocation.getArguments()[3];
+        collector.getFileResponder = (call, eventHandler) ->
                 eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-                return null;
-            }
-        }).when(collector).getFile(
-                eq(TEST_COLLECTION), eq(TEST_FILE_1), any(URL.class), any(EventHandler.class), anyString());
 
-        IntegrityWorkflowContext context = new IntegrityWorkflowContext(settings, collector, model, alerter, auditManager);
         URL uploadUrl = new URI("http://localhost/dav/test.txt").toURL();
-        GetFileStep step = new GetFileStep(context, TEST_COLLECTION, TEST_FILE_1, uploadUrl);
+        GetFileStep step = new GetFileStep(createContext(), TEST_COLLECTION, TEST_FILE_1, uploadUrl);
 
         step.performStep();
-        verify(collector).getFile(eq(TEST_COLLECTION), eq(TEST_FILE_1), eq(uploadUrl),
-                any(EventHandler.class), anyString());
-        verifyNoMoreInteractions(collector);
-        verifyNoMoreInteractions(alerter);
-        verifyNoMoreInteractions(model);
+        assertEquals(List.of(new GetFileCall(TEST_COLLECTION, TEST_FILE_1, uploadUrl,
+                "IntegrityService: " + step.getName())), collector.getFileCalls);
+        assertEquals(List.of(), alerter.alerts);
     }
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void testNegativeReply() throws Exception {
-        assertThrows(IllegalStateException.class, () -> {
-            addDescription("Test the step for getting the file can handle FAILURE operation event.");
-            doAnswer(new Answer() {
-                public Void answer(InvocationOnMock invocation) {
-                    EventHandler eventHandler = (EventHandler) invocation.getArguments()[3];
-                    eventHandler.handleEvent(new OperationFailedEvent(TEST_COLLECTION, "Problem encountered", null));
-                    return null;
-                }
-            }).when(collector).getFile(
-                    eq(TEST_COLLECTION), eq(TEST_FILE_1), any(URL.class), any(EventHandler.class), anyString());
+        addDescription("Test the step for getting the file can handle FAILURE operation event.");
+        collector.getFileResponder = (call, eventHandler) ->
+                eventHandler.handleEvent(new OperationFailedEvent(TEST_COLLECTION, "Problem encountered", null));
 
-            IntegrityWorkflowContext context =
-                    new IntegrityWorkflowContext(settings, collector, model, alerter, auditManager);
-            URL uploadUrl = new URI("http://localhost/dav/test.txt").toURL();
-            GetFileStep step = new GetFileStep(context, TEST_COLLECTION, TEST_FILE_1, uploadUrl);
+        URL uploadUrl = new URI("http://localhost/dav/test.txt").toURL();
+        GetFileStep step = new GetFileStep(createContext(), TEST_COLLECTION, TEST_FILE_1, uploadUrl);
 
-            step.performStep();
-        });
+        assertThrows(IllegalStateException.class, step::performStep);
+        assertEquals(1, collector.getFileCalls.size());
     }
 
+    // The step does not use the audit manager.
+    private IntegrityWorkflowContext createContext() {
+        return new IntegrityWorkflowContext(settings, collector, model, alerter, null);
+    }
 }

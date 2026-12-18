@@ -40,6 +40,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -100,7 +101,7 @@ public abstract class UpdateChecksumsStep extends AbstractWorkFlowStep {
             while (!pillarsToCollectFrom.isEmpty()) {
                 IntegrityCollectorEventHandler eventHandler = new IntegrityCollectorEventHandler(store, timeout,
                         integrityContributors);
-                ContributorQuery[] queries = getQueries(pillarsToCollectFrom);
+                List<ContributorQuery> queries = getQueries(pillarsToCollectFrom);
                 collector.getChecksums(collectionID, pillarsToCollectFrom, checksumType, null,
                         "IntegrityService: " + getName(), queries,
                         eventHandler);
@@ -149,12 +150,12 @@ public abstract class UpdateChecksumsStep extends AbstractWorkFlowStep {
      * @param pillars The pillars to collect from.
      * @return The queries for the pillars for collecting the file ids.
      */
-    private ContributorQuery[] getQueries(Collection<String> pillars) {
+    private List<ContributorQuery> getQueries(Collection<String> pillars) {
         return pillars.stream()
                 .map(pillar -> new ContributorQuery(pillar,
                         store.getDateForNewestChecksumEntryForPillarInstant(pillar, collectionID), null,
                         maxNumberOfResultsPerConversation))
-                .toArray(ContributorQuery[]::new);
+                .toList();
     }
 
 }

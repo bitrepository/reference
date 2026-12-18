@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -36,6 +36,7 @@ import org.bitrepository.common.utils.SettingsUtils;
 import org.bitrepository.protocol.messagebus.MessageBus;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 
@@ -58,8 +59,8 @@ public class ConversationBasedAuditTrailClient extends AbstractClient implements
             componentQueries = createFullAuditTrailQuery(collectionID);
         }
         AuditTrailConversationContext context = new AuditTrailConversationContext(collectionID, componentQueries, fileID, urlForResult,
-                settings, messageBus, clientID, ContributorQueryUtils.getContributors(componentQueries), eventHandler,
-                auditTrailInformation);
+                settings, messageBus, clientID, ContributorQueryUtils.getContributors(Arrays.asList(componentQueries)),
+                eventHandler, auditTrailInformation);
         startConversation(context, new IdentifyingAuditTrailContributors(context));
     }
 

@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Access
  * %%
- * Copyright (C) 2010 - 2012 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -30,12 +30,13 @@ import org.bitrepository.protocol.messagebus.MessageSender;
 
 import java.net.URL;
 import java.util.Collection;
+import java.util.List;
 
 /**
  * Encapsulates the context for a GetFileIDs operation.
  */
 public class GetFileIDsConversationContext extends ConversationContext {
-    private final ContributorQuery[] contributorQueries;
+    private final List<ContributorQuery> contributorQueries;
     private final URL urlForResult;
 
     /**
@@ -52,19 +53,20 @@ public class GetFileIDsConversationContext extends ConversationContext {
      * @param contributors       The expected contributors
      * @param eventHandler       EventHandler to handle incoming events
      */
-    public GetFileIDsConversationContext(String collectionID, ContributorQuery[] contributorQueries, String fileID,
+    public GetFileIDsConversationContext(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
                                          URL urlForResult, Settings settings, MessageSender messageSender, String clientID,
                                          Collection<String> contributors, EventHandler eventHandler) {
         super(collectionID, OperationType.GET_FILE_IDS, settings, messageSender, clientID, fileID, contributors,
                 eventHandler, null);
-        this.contributorQueries = contributorQueries;
+        // The conversation reads the queries later on another thread, so later changes by the caller must not reach it.
+        this.contributorQueries = List.copyOf(contributorQueries);
         this.urlForResult = urlForResult;
     }
 
     /**
      * @return The contextual {@link ContributorQuery}'s
      */
-    public ContributorQuery[] getContributorQueries() {
+    public List<ContributorQuery> getContributorQueries() {
         return contributorQueries;
     }
 

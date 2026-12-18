@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -55,7 +55,7 @@ public class BlockingGetFileIDsClient {
      * @throws NegativeResponseException if the operation failed
      * @see GetFileIDsClient#getFileIDs
      */
-    public List<ContributorEvent> getGetFileIDs(String collectionID, ContributorQuery[] contributorQueries, String fileID,
+    public List<ContributorEvent> getGetFileIDs(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
                                                 URL addressForResult, EventHandler eventHandler) throws NegativeResponseException {
         BlockingEventHandler blocker = new BlockingEventHandler(eventHandler);
         client.getFileIDs(collectionID, contributorQueries, fileID, addressForResult, blocker);

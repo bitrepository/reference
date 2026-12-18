@@ -2,7 +2,7 @@
  * #%L
  * Bitrepository Integrity Service
  * %%
- * Copyright (C) 2010 - 2013 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -23,7 +23,6 @@ package org.bitrepository.integrityservice.integrationtest;
 
 import org.apache.commons.codec.DecoderException;
 import org.bitrepository.TestGroups;
-import org.bitrepository.access.ContributorQuery;
 import org.bitrepository.access.getchecksums.conversation.ChecksumsCompletePillarEvent;
 import org.bitrepository.bitrepositoryelements.ChecksumDataForChecksumSpecTYPE;
 import org.bitrepository.bitrepositoryelements.ChecksumSpecTYPE;
@@ -31,22 +30,24 @@ import org.bitrepository.bitrepositoryelements.ChecksumType;
 import org.bitrepository.bitrepositoryelements.FileIDsData;
 import org.bitrepository.bitrepositoryelements.FileIDsData.FileIDsDataItems;
 import org.bitrepository.bitrepositoryelements.FileIDsDataItem;
+import org.bitrepository.bitrepositoryelements.ResponseCode;
 import org.bitrepository.bitrepositoryelements.ResultingChecksums;
 import org.bitrepository.client.eventhandler.CompleteEvent;
-import org.bitrepository.client.eventhandler.EventHandler;
+import org.bitrepository.client.eventhandler.ContributorFailedEvent;
 import org.bitrepository.client.eventhandler.IdentificationCompleteEvent;
 import org.bitrepository.common.settings.Settings;
 import org.bitrepository.common.settings.TestSettingsProvider;
 import org.bitrepository.common.utils.Base16Utils;
 import org.bitrepository.common.utils.CalendarUtils;
 import org.bitrepository.common.utils.SettingsUtils;
-import org.bitrepository.integrityservice.alerter.IntegrityAlerter;
+import org.bitrepository.integrityservice.alerter.RecordingIntegrityAlerter;
 import org.bitrepository.integrityservice.cache.IntegrityDatabase;
 import org.bitrepository.integrityservice.cache.IntegrityModel;
 import org.bitrepository.integrityservice.cache.PillarCollectionMetric;
 import org.bitrepository.integrityservice.cache.database.IntegrityDatabaseCreator;
 import org.bitrepository.integrityservice.cache.database.IntegrityIssueIterator;
-import org.bitrepository.integrityservice.collector.IntegrityInformationCollector;
+import org.bitrepository.integrityservice.collector.ScriptedIntegrityInformationCollector;
+import org.bitrepository.integrityservice.reports.BasicIntegrityReporter;
 import org.bitrepository.integrityservice.reports.IntegrityReporter;
 import org.bitrepository.integrityservice.statistics.StatisticsCollector;
 import org.bitrepository.integrityservice.workflow.IntegrityContributors;
@@ -63,8 +64,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.mockito.ArgumentMatchers;
-import org.mockito.Mockito;
+import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.containers.InternetProtocol;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -73,11 +73,11 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import javax.xml.datatype.DatatypeFactory;
 import javax.xml.datatype.Duration;
 import javax.xml.datatype.XMLGregorianCalendar;
+import java.io.File;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -95,25 +95,28 @@ class MissingChecksumTests {
     private String TEST_COLLECTION;
 
     protected Settings settings;
-    protected IntegrityInformationCollector collector;
-    protected IntegrityAlerter alerter;
+    protected ScriptedIntegrityInformationCollector collector;
+    protected RecordingIntegrityAlerter alerter;
     protected IntegrityModel model;
     protected IntegrityContributors integrityContributors;
 
     IntegrityReporter reporter;
 
-    /// Is NOT unused
-    ///
-    /// Creates a postgres server on port 9876 which match the requirement from
-    /// ```
-    /// <integritydatabase>
-    ///     <driverclass>org.postgresql.Driver</driverclass>
-    ///     <databaseurl>jdbc:postgresql://localhost:9876/integrityDB</databaseurl>
-    ///     <username>testcontainerUser</username>
-    ///     <password>testcontainerPassword</password>
-    /// </integritydatabase>
-    /// ```
-    /// from bitrepository-core/src/test/resources/settings/xml/bitrepository-devel/ReferenceSettings.xml
+    @TempDir
+    File reportsDir;
+
+    // Is NOT unused
+    //
+    // Creates a postgres server on port 9876 which match the requirement from
+    // ```
+    // <integritydatabase>
+    //     <driverclass>org.postgresql.Driver</driverclass>
+    //     <databaseurl>jdbc:postgresql://localhost:9876/integrityDB</databaseurl>
+    //     <username>testcontainerUser</username>
+    //     <password>testcontainerPassword</password>
+    // </integritydatabase>
+    // ```
+    // from bitrepository-core/src/test/resources/settings/xml/bitrepository-devel/ReferenceSettings.xml
     @Container
     static PostgreSQLContainer postgreSQLContainer = new PostgresFixedPortContainer("postgres:18-alpine")
                                                      .withFixedExposedPort(9876, 5432, InternetProtocol.TCP)
@@ -146,12 +149,13 @@ class MissingChecksumTests {
         TEST_COLLECTION = settings.getRepositorySettings().getCollections().getCollection().getFirst().getID();
         SettingsUtils.initialize(settings);
 
-        collector = Mockito.mock(IntegrityInformationCollector.class);
-        alerter = Mockito.mock(IntegrityAlerter.class);
+        collector = new ScriptedIntegrityInformationCollector();
+        alerter = new RecordingIntegrityAlerter();
         model = new IntegrityDatabase(settings);
 
-        reporter = Mockito.mock(IntegrityReporter.class);
-        integrityContributors = Mockito.mock(IntegrityContributors.class);
+        reporter = new BasicIntegrityReporter(TEST_COLLECTION, "MissingChecksumTests", reportsDir);
+        // A single failure marks a pillar as failed, which is how the tests let a pillar not deliver its checksums.
+        integrityContributors = new IntegrityContributors(List.of(PILLAR_1, PILLAR_2), 1);
 
         SettingsUtils.initialize(settings);
     }
@@ -179,7 +183,6 @@ class MissingChecksumTests {
         populateDatabase(model, TEST_FILE_1);
 
         addStep("Run missing checksum step.", "The file should be marked as missing at all pillars.");
-        Mockito.doAnswer(invocation -> TEST_COLLECTION).when(reporter).getCollectionID();
 
         StatisticsCollector cs = new StatisticsCollector(TEST_COLLECTION);
         HandleMissingChecksumsStep missingChecksumStep = new HandleMissingChecksumsStep(model, reporter, cs, Instant.EPOCH, true);
@@ -197,7 +200,6 @@ class MissingChecksumTests {
                 + "incremental check, which only touches a subset of the collection) does not overwrite a "
                 + "previously reported missing-checksums count with a fresh, partial recomputation - instead "
                 + "the previous count is carried forward. This is a regression test for BITMAG-1230.");
-        Mockito.doAnswer(invocation -> TEST_COLLECTION).when(reporter).getCollectionID();
 
         addStep("Ingest a file with no checksum and run the step as a full sweep (e.g. a complete check).",
                 "The file should be marked as missing at all pillars, and the count persisted as a statistics entry.");
@@ -229,7 +231,6 @@ class MissingChecksumTests {
                 + "incremental check) carries forward null - not 0 - for a pillar that has never had a "
                 + "missing-checksums count established by a complete check. 0 would falsely claim that a full "
                 + "sweep already found no missing checksums.");
-        Mockito.doAnswer(invocation -> TEST_COLLECTION).when(reporter).getCollectionID();
         populateDatabase(model, TEST_FILE_1);
 
         addStep("Run the step as a workflow that cannot authoritatively detect missing checksums (e.g. an "
@@ -261,30 +262,21 @@ class MissingChecksumTests {
         Instant testStart = Instant.now();
         populateDatabase(model, TEST_FILE_1);
 
-        addStep("Add checksum results for only one pillar.", "");
+        addStep("Add checksum results for only one pillar, the other pillar fails to deliver.", "");
         final ResultingChecksums resultingChecksums = createResultingChecksums(TEST_FILE_1);
-        Mockito.doAnswer(invocation -> {
-            EventHandler eventHandler = (EventHandler) invocation.getArguments()[6];
+        collector.checksumsResponder = (call, eventHandler) -> {
             eventHandler.handleEvent(new IdentificationCompleteEvent(TEST_COLLECTION, Arrays.asList(PILLAR_1, PILLAR_2)));
             eventHandler.handleEvent(new ChecksumsCompletePillarEvent(PILLAR_1, TEST_COLLECTION,
                     resultingChecksums, createChecksumSpecTYPE(), false));
+            eventHandler.handleEvent(new ContributorFailedEvent(PILLAR_2, TEST_COLLECTION, ResponseCode.FAILURE));
             eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                ArgumentMatchers.eq(TEST_COLLECTION), ArgumentMatchers.any(),
-                ArgumentMatchers.any(ChecksumSpecTYPE.class), ArgumentMatchers.any(), ArgumentMatchers.anyString(),
-                ArgumentMatchers.any(ContributorQuery[].class), ArgumentMatchers.any(EventHandler.class));
-
-        Mockito.when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(Arrays.asList(PILLAR_1, PILLAR_2))).thenReturn(new HashSet<>());
+        };
 
         UpdateChecksumsStep step = new FullUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step.performStep();
-        Mockito.verify(collector).getChecksums(ArgumentMatchers.eq(TEST_COLLECTION), ArgumentMatchers.any(),
-                ArgumentMatchers.any(ChecksumSpecTYPE.class), ArgumentMatchers.any(), ArgumentMatchers.anyString(),
-                ArgumentMatchers.any(ContributorQuery[].class), ArgumentMatchers.any(EventHandler.class));
-        Mockito.verifyNoMoreInteractions(alerter);
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        Assertions.assertEquals(List.of(), alerter.alerts);
 
         addStep("Check whether checksum is missing", "Should be missing at pillar two only.");
         Map<String, PillarCollectionMetric> metrics = model.getPillarCollectionMetrics(TEST_COLLECTION);
@@ -313,31 +305,20 @@ class MissingChecksumTests {
 
         addStep("Add checksum results for both pillar.", "");
         final ResultingChecksums resultingChecksums = createResultingChecksums(TEST_FILE_1);
-        Mockito.doAnswer(invocation -> {
-            EventHandler eventHandler = (EventHandler) invocation.getArguments()[6];
+        collector.checksumsResponder = (call, eventHandler) -> {
             eventHandler.handleEvent(new IdentificationCompleteEvent(TEST_COLLECTION, Arrays.asList(PILLAR_1, PILLAR_2)));
             eventHandler.handleEvent(new ChecksumsCompletePillarEvent(PILLAR_1, TEST_COLLECTION,
                     resultingChecksums, createChecksumSpecTYPE(), false));
             eventHandler.handleEvent(new ChecksumsCompletePillarEvent(PILLAR_2, TEST_COLLECTION,
                     resultingChecksums, createChecksumSpecTYPE(), false));
             eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                ArgumentMatchers.eq(TEST_COLLECTION), ArgumentMatchers.any(),
-                ArgumentMatchers.any(ChecksumSpecTYPE.class), ArgumentMatchers.any(),
-                ArgumentMatchers.anyString(), ArgumentMatchers.any(ContributorQuery[].class),
-                ArgumentMatchers.any(EventHandler.class));
-
-        Mockito.when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(Arrays.asList(PILLAR_1, PILLAR_2))).thenReturn(new HashSet<>());
+        };
 
         UpdateChecksumsStep step1 = new FullUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step1.performStep();
-        Mockito.verify(collector).getChecksums(ArgumentMatchers.eq(TEST_COLLECTION), ArgumentMatchers.any(),
-                ArgumentMatchers.any(ChecksumSpecTYPE.class), ArgumentMatchers.any(), ArgumentMatchers.anyString(),
-                ArgumentMatchers.any(ContributorQuery[].class), ArgumentMatchers.any(EventHandler.class));
-        Mockito.verifyNoMoreInteractions(alerter);
+        Assertions.assertEquals(1, collector.checksumsCalls.size());
+        Assertions.assertEquals(List.of(), alerter.alerts);
 
         addStep("Check whether checksum is missing", "Should be missing at pillar two only.");
         Map<String, PillarCollectionMetric> metrics = model.getPillarCollectionMetrics(TEST_COLLECTION);
@@ -350,27 +331,23 @@ class MissingChecksumTests {
             Assertions.assertEquals(0, missingChecksums.size());
         }
 
-        addStep("Add checksum results for only the second pillar.", "");
-        Mockito.doAnswer(invocation -> {
-            EventHandler eventHandler = (EventHandler) invocation.getArguments()[6];
+        addStep("Add checksum results for only the second pillar, the first pillar fails to deliver.", "");
+        collector.checksumsResponder = (call, eventHandler) -> {
             eventHandler.handleEvent(new IdentificationCompleteEvent(TEST_COLLECTION, Arrays.asList(PILLAR_1, PILLAR_2)));
+            eventHandler.handleEvent(new ContributorFailedEvent(PILLAR_1, TEST_COLLECTION, ResponseCode.FAILURE));
             eventHandler.handleEvent(new ChecksumsCompletePillarEvent(PILLAR_2, TEST_COLLECTION,
                     resultingChecksums, createChecksumSpecTYPE(), false));
             eventHandler.handleEvent(new CompleteEvent(TEST_COLLECTION, null));
-            return null;
-        }).when(collector).getChecksums(
-                ArgumentMatchers.eq(TEST_COLLECTION), ArgumentMatchers.any(), ArgumentMatchers.any(ChecksumSpecTYPE.class),
-                ArgumentMatchers.any(), ArgumentMatchers.anyString(), ArgumentMatchers.any(ContributorQuery[].class),
-                ArgumentMatchers.any(EventHandler.class));
-
-        Mockito.when(integrityContributors.getActiveContributors())
-                .thenReturn(new HashSet<>(Arrays.asList(PILLAR_1, PILLAR_2))).thenReturn(new HashSet<>());
+        };
+        // As the integrity check workflow does before each collection step.
+        integrityContributors.reloadActiveContributors();
 
         Instant secondUpdate = Instant.now();
         UpdateChecksumsStep step2 = new FullUpdateChecksumsStep(collector, model, alerter, createChecksumSpecTYPE(),
                 settings, TEST_COLLECTION, integrityContributors);
         step2.performStep();
-        Mockito.verifyNoMoreInteractions(alerter);
+        Assertions.assertEquals(2, collector.checksumsCalls.size());
+        Assertions.assertEquals(List.of(), alerter.alerts);
 
         addStep("Check whether checksum is missing",
                 "Should be missing at pillar one, and not on pillar two.");

@@ -5,7 +5,7 @@
  * $Id$
  * $HeadURL$
  * %%
- * Copyright (C) 2010 The State and University Library, The Royal Library and The State Archives, Denmark
+ * Copyright (C) 2010 - 2026 The Royal Danish Library and The State Archives, Denmark
  * %%
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as
@@ -58,7 +58,7 @@ public class BlockingGetChecksumsClient {
      * @throws NegativeResponseException in case of the operation fails.
      * @see GetChecksumsClient#getChecksums
      */
-    public List<ContributorEvent> getChecksums(String collectionID, ContributorQuery[] contributorQueries, String fileID,
+    public List<ContributorEvent> getChecksums(String collectionID, List<ContributorQuery> contributorQueries, String fileID,
                                                ChecksumSpecTYPE checksumSpec, URL urlForResult, EventHandler eventHandler,
                                                String auditTrailInformation) throws NegativeResponseException {
         BlockingEventHandler blocker = new BlockingEventHandler(eventHandler);

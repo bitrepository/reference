@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -39,11 +38,12 @@ class ContributorQueryUtilsTest {
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void createFullContributorQueryTest() {
-        ContributorQuery[] queries = ContributorQueryUtils.createFullContributorQuery(List.of("pillar1", "pillar2"));
+        List<ContributorQuery> queries = ContributorQueryUtils.createFullContributorQuery(
+                List.of("pillar2", "pillar3", "pillar1"));
 
-        assertEquals(List.of("pillar1", "pillar2"),
-                Arrays.stream(queries).map(ContributorQuery::getComponentID).sorted().toList());
-        Arrays.stream(queries).forEach(query -> {
+        assertEquals(List.of("pillar2", "pillar3", "pillar1"),
+                queries.stream().map(ContributorQuery::getComponentID).toList(), "Queries must keep the input order");
+        queries.forEach(query -> {
             String pillarID = query.getComponentID();
             assertNull(query.getMinTimestampInstant(), "Unexpected min timestamp for " + pillarID);
             assertNull(query.getMaxTimestampInstant(), "Unexpected max timestamp for " + pillarID);
@@ -54,19 +54,19 @@ class ContributorQueryUtilsTest {
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void createFullContributorQueryWithoutContributorsTest() {
-        ContributorQuery[] queries = ContributorQueryUtils.createFullContributorQuery(List.of());
+        List<ContributorQuery> queries = ContributorQueryUtils.createFullContributorQuery(List.of());
 
-        assertEquals(0, queries.length, "Expected no queries but got " + Arrays.toString(queries));
+        assertEquals(0, queries.size(), "Expected no queries but got " + queries);
     }
 
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void getContributorsTest() {
-        ContributorQuery[] queries = {
+        List<ContributorQuery> queries = List.of(
                 new ContributorQuery("pillar1", Instant.EPOCH, null, 10),
                 new ContributorQuery("pillar2", (Instant) null, null, null),
                 new ContributorQuery("pillar1", null, Instant.EPOCH, 5)
-        };
+        );
 
         assertEquals(Set.of("pillar1", "pillar2"), Set.copyOf(ContributorQueryUtils.getContributors(queries)));
         assertEquals(2, ContributorQueryUtils.getContributors(queries).size(), "Contributors are not repeated");
@@ -75,7 +75,7 @@ class ContributorQueryUtilsTest {
     @Test
     @Tag(TestGroups.REGRESSIONTEST)
     void getContributorsWithoutQueriesTest() {
-        Collection<String> contributors = ContributorQueryUtils.getContributors(new ContributorQuery[0]);
+        Collection<String> contributors = ContributorQueryUtils.getContributors(List.of());
 
         assertTrue(contributors.isEmpty(), "Expected no contributors but got " + contributors);
     }
